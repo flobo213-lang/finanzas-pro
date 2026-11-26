@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import 'modales/modal_conciliacion.dart';
 import 'modales/modal_disponibilidad.dart';
 import 'modales/modal_operaciones.dart';
+import 'modales/modal_reportes.dart';
 import 'modales/modal_trabajador.dart';
 import 'servicios/api_service.dart';
 import 'servicios/cache_service.dart';
@@ -1083,3 +1084,5 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 }
+i m p o r t   ' m o d a l e s / m o d a l _ r e p o r t e s . d a r t ' ;  
+ 
