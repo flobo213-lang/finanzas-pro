@@ -3,7 +3,6 @@ import 'package:intl/intl.dart';
 
 import 'modales/modal_conciliacion.dart';
 import 'modales/modal_disponibilidad.dart';
-import 'modales/modal_estado_financiero.dart';
 import 'modales/modal_operaciones.dart';
 import 'modales/modal_trabajador.dart';
 import 'servicios/api_service.dart';
@@ -518,8 +517,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             () {
           showDialog(
             context: context,
-            builder: (context) =>
-                ModalEstadoFinanciero(tasaUSD: _tasaUSD), // <-- NUEVO
+            builder: (context) => ModalReportes(tasaUSD: _tasaUSD),
           );
         }),
       ],
