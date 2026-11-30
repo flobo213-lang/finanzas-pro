@@ -424,14 +424,16 @@ class _ModalConciliacionState extends State<ModalConciliacion> {
     final fechaStr = DateFormat('yyyy-MM-dd').format(_fechaCierre);
     final descuadre = ventaBs - distribuido - gastosAfectan - movMarcados;
 
-        // 1. Empaquetar los gastos para enviarlos juntos
+    // 1. Empaquetar los gastos para enviarlos juntos
     List<Map<String, dynamic>> gastosPayload = [];
     for (var g in _gastosVenta) {
       final monto = _parseInput(g.montoCtrl.text);
       if (monto <= 0) continue;
       gastosPayload.add({
         "categoria": g.categoria,
-        "concepto": g.descCtrl.text.trim().isEmpty ? "Gasto del cierre" : g.descCtrl.text.trim(),
+        "concepto": g.descCtrl.text.trim().isEmpty
+            ? "Gasto del cierre"
+            : g.descCtrl.text.trim(),
         "cedula": g.cedulaCtrl.text.trim(),
         "monto": monto,
         "cuenta": g.cuenta,
@@ -452,7 +454,7 @@ class _ModalConciliacionState extends State<ModalConciliacion> {
       "tasaUSD": widget.tasaUSD,
       "tasaUSDT": widget.tasaUSDT,
       "fechaOperacion": fechaStr,
-      "gastosVenta": gastosPayload, // <--- AQUI VIAJA TODO
+      "gastosVenta": gastosPayload,
     };
 
     final res = await ApiService.registrarAccionConRespuesta(

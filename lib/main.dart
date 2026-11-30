@@ -118,47 +118,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
         _estadoDia = res;
         _bannerIgnorado = bannerIgn;
       });
-      if (res['faltaCierre'] == true) {
-        _mostrarAlertaCierre();
-      }
     } catch (_) {
-      if (mounted) setState(() => _bannerIgnorado = bannerIgn);
+      if (mounted) {
+        setState(() {
+          _bannerIgnorado = bannerIgn;
+        });
+      }
     }
-  }
-
-  void _mostrarAlertaCierre() {
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (ctx) => AlertDialog(
-        title: const Text("Atención",
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-        content: const Text(
-            "No se detectó cierre. ¿Deseas continuar operando con los saldos del último cierre disponible?",
-            style: TextStyle(fontSize: 12)),
-        actions: [
-          TextButton(
-            onPressed: () {
-              Navigator.pop(ctx);
-              showDialog(
-                  context: context,
-                  builder: (context) => ModalConciliacion(
-                      tasaUSD: _tasaUSD, tasaUSDT: _tasaUSDT));
-            },
-            child: const Text("Ir a Conciliar",
-                style:
-                    TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF0F52BA)),
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text("Sí, continuar",
-                style: TextStyle(color: Colors.white)),
-          ),
-        ],
-      ),
-    );
   }
 
   Future<void> _ignorarBanner() async {
@@ -423,12 +389,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
     List<MapEntry<String, double>> saldosVerdes = [];
 
     Map<String, dynamic> mapaAProcesar = {};
-
-    // CANDADO ESTRICTO: Solo leer el Mapa Limpio que envía el backend
-    if (_saldos.containsKey('saldosMap') && _saldos['saldosMap'] is Map) {
-      mapaAProcesar = Map<String, dynamic>.from(_saldos['saldosMap']);
-    } else if (_saldos.containsKey('saldos') && _saldos['saldos'] is Map) {
+    if (_saldos.containsKey('saldos') && _saldos['saldos'] is Map) {
       mapaAProcesar = Map<String, dynamic>.from(_saldos['saldos']);
+    } else {
+      mapaAProcesar = _saldos;
     }
 
     mapaAProcesar.forEach((key, value) {
@@ -514,12 +478,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
           _cargarDatosPrincipales();
         }),
         const SizedBox(height: 8),
-        _buildMenuButton("5. CONSULTAS E HISTORIAL", Icons.history, azulHeader,
-            () {
+        _buildMenuButton(
+            "5. REPORTES Y CONSULTAS", Icons.assessment, azulHeader, () {
           showDialog(
-            context: context,
-            builder: (context) => ModalReportes(tasaUSD: _tasaUSD),
-          );
+              context: context,
+              builder: (context) => ModalReportes(
+                    tasaUSD: _tasaUSD,
+                    tasaUSDT: _tasaUSDT,
+                  ));
         }),
       ],
     );
@@ -716,21 +682,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
         ? 'USDT'
         : (nombre.toUpperCase().contains('USD') ? '\$' : 'BS');
     bool esCajaFisica = nombre.toUpperCase().contains('CAJA EFECTIVO');
-
-    // Calculamos la referencia (Bs -> $ o $ -> Bs)
-    String textoRef = "";
-    if (esVerde) {
-      double refBs = nombre.toUpperCase().contains('USDT')
-          ? monto * _tasaUSDT
-          : monto * _tasaUSD;
-      if (refBs > 0) textoRef = "≈ ${_fmt.format(refBs)} Bs";
-    } else {
-      if (_tasaUSD > 0) {
-        double refUsd = monto / _tasaUSD;
-        textoRef = "≈ \$ ${_fmt.format(refUsd)}";
-      }
-    }
-
     return Card(
       elevation: 1,
       margin: const EdgeInsets.only(bottom: 6),
@@ -741,30 +692,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
             Icon(Icons.account_balance_wallet, color: colorValor, size: 18),
         title: Text(nombre,
             style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              esVerde
-                  ? "${_fmt.format(monto)} $etiquetaMoneda"
-                  : (esCajaFisica
-                      ? "${_fmtBs.format((monto / 10).floor() * 10)} $etiquetaMoneda"
-                      : "${_fmt.format(monto)} $etiquetaMoneda"),
-              style: TextStyle(
-                  fontWeight: FontWeight.bold, fontSize: 13, color: colorValor),
-            ),
-            // Referencia
-            if (textoRef.isNotEmpty) ...[
-              const SizedBox(width: 6),
-              Text(
-                textoRef,
-                style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.grey.shade600),
-              ),
-            ]
-          ],
+        trailing: Text(
+          esVerde
+              ? "${_fmt.format(monto)} $etiquetaMoneda" // USD y USDT
+              : (esCajaFisica
+                  ? "${_fmtBs.format((monto / 10).floor() * 10)} $etiquetaMoneda" // SOLO Caja Física
+                  : "${_fmt.format(monto)} $etiquetaMoneda"), // Los demás bancos (BBVA, Banesco, etc.)
+          style: TextStyle(
+              fontWeight: FontWeight.bold, fontSize: 13, color: colorValor),
         ),
       ),
     );
@@ -802,97 +737,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  // ============================================================
-  // NUEVO: CUADRO DE TOTALES (Estilo Imagen 2)
-  // ============================================================
-  Widget _buildResumenTotales(
-      List<MapEntry<String, double>> saldos, Color azulHeader) {
-    double totalBs = 0;
-    double totalUSD = 0;
-    double totalUSDT = 0;
-
-    for (var s in saldos) {
-      String key = s.key.toUpperCase();
-      if (key.contains('USDT')) {
-        totalUSDT += s.value;
-      } else if (key.contains('USD') || key.contains('DOLAR')) {
-        totalUSD += s.value;
-      } else {
-        totalBs += s.value;
-      }
-    }
-
-    return Padding(
-      padding: const EdgeInsets.only(top: 12, bottom: 20),
-      child: Row(
-        children: [
-          // BLOQUE 1: TOTAL EN BS
-          Expanded(
-            child: Container(
-              padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
-              decoration: BoxDecoration(
-                color: azulHeader.withValues(alpha: 0.08),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: azulHeader.withValues(alpha: 0.3)),
-              ),
-              child: Column(
-                children: [
-                  Text("TOTAL EN BS",
-                      style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
-                          color: azulHeader)),
-                  const SizedBox(height: 6),
-                  FittedBox(
-                    child: Text(
-                      "${_fmt.format(totalBs)} Bs",
-                      style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                          color: azulHeader),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(width: 10),
-
-          // BLOQUE 2: TOTAL EN DIVISAS ($ y USDT)
-          Expanded(
-            child: Container(
-              padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
-              decoration: BoxDecoration(
-                color: Colors.green.shade50,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: Colors.green.shade300),
-              ),
-              child: Column(
-                children: [
-                  Text("TOTAL EN DIVISAS",
-                      style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.green.shade800)),
-                  const SizedBox(height: 6),
-                  FittedBox(
-                    child: Text(
-                      "${_fmt.format(totalUSD)} \$  |  ${_fmt.format(totalUSDT)} ₮",
-                      style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.green.shade800),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
   Widget _buildContenidoEscritorio(
       Color azulHeader, List<MapEntry<String, double>> saldosOrdenados) {
     return Padding(
@@ -920,8 +764,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 Expanded(
                   child: _buildListaSaldos(saldosOrdenados, azulHeader),
                 ),
-                _buildResumenTotales(
-                    saldosOrdenados, azulHeader), // <-- Agregado aquí
               ],
             ),
           ),
@@ -948,8 +790,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   color: Colors.grey)),
           const SizedBox(height: 8),
           _buildListaSaldos(saldosOrdenados, azulHeader, shrinkWrap: true),
-          _buildResumenTotales(
-              saldosOrdenados, azulHeader), // <-- Agregado aquí
           const SizedBox(height: 30),
         ],
       ),
@@ -1084,5 +924,3 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 }
-i m p o r t   ' m o d a l e s / m o d a l _ r e p o r t e s . d a r t ' ;  
- 
