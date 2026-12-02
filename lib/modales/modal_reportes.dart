@@ -36,14 +36,20 @@ class _ModalReportesState extends State<ModalReportes>
   String? _errorCierre;
   Map? _dataCierre;
 
-  // --- ESTADO PESTAÑA 2: ESTADO FINANCIERO ---
+  // --- ESTADO PESTAÑA 2: DIARIO POR CUENTA ---
+  DateTime _fechaDiarioCta = DateTime.now();
+  bool _cargandoDiarioCta = false;
+  String? _errorDiarioCta;
+  Map<String, dynamic>? _dataDiarioCta;
+
+  // --- ESTADO PESTAÑA 3: ESTADO FINANCIERO ---
   late DateTime _fechaDesdeEF;
   DateTime _fechaHastaEF = DateTime.now();
   bool _cargandoEF = false;
   String? _errorEF;
   Map? _dataEF;
 
-  // --- ESTADO PESTAÑA 3: NÓMINA ---
+  // --- ESTADO PESTAÑA 4: NÓMINA ---
   late DateTime _fechaDesdeNom;
   DateTime _fechaHastaNom = DateTime.now();
   String _filtroTipoNom = 'TODOS';
@@ -59,12 +65,16 @@ class _ModalReportesState extends State<ModalReportes>
     _fechaDesdeEF = DateTime(hoy.year, hoy.month, 1);
     _fechaDesdeNom = DateTime(hoy.year, hoy.month, 1);
 
-    _tabController = TabController(length: 3, vsync: this);
+    _tabController = TabController(length: 4, vsync: this);
     _tabController.addListener(() {
       if (_tabController.indexIsChanging) return;
-      if (_tabController.index == 1 && _dataEF == null && !_cargandoEF) {
+      if (_tabController.index == 1 &&
+          _dataDiarioCta == null &&
+          !_cargandoDiarioCta) {
+        _cargarDiarioPorCuenta();
+      } else if (_tabController.index == 2 && _dataEF == null && !_cargandoEF) {
         _cargarEstadoFinanciero();
-      } else if (_tabController.index == 2 &&
+      } else if (_tabController.index == 3 &&
           _pagosNomina.isEmpty &&
           !_cargandoNom) {
         _cargarNomina();
@@ -157,6 +167,27 @@ class _ModalReportesState extends State<ModalReportes>
     });
   }
 
+  Future<void> _cargarDiarioPorCuenta() async {
+    setState(() {
+      _cargandoDiarioCta = true;
+      _errorDiarioCta = null;
+    });
+    final res = await ApiService.obtenerResumenDiarioPorCuenta(
+      _fmtApi.format(_fechaDiarioCta),
+    );
+    if (!mounted) return;
+    setState(() {
+      _cargandoDiarioCta = false;
+      if (res['status'] == 'SUCCESS') {
+        _dataDiarioCta = res;
+      } else {
+        _errorDiarioCta =
+            (res['mensaje'] ?? 'Error al cargar resumen diario por cuenta')
+                .toString();
+      }
+    });
+  }
+
   Future _cargarEstadoFinanciero() async {
     setState(() {
       _cargandoEF = true;
@@ -232,8 +263,8 @@ class _ModalReportesState extends State<ModalReportes>
       insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 18),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
       child: Container(
-        width: 980,
-        height: 630,
+        width: 1020,
+        height: 640,
         color: Colors.white,
         child: Column(
           children: [
@@ -295,6 +326,17 @@ class _ModalReportesState extends State<ModalReportes>
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
+                        Icon(Icons.account_balance_wallet_outlined, size: 14),
+                        SizedBox(width: 6),
+                        Text("DIARIO POR CUENTA"),
+                      ],
+                    ),
+                  ),
+                  Tab(
+                    height: 36,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
                         Icon(Icons.account_balance, size: 14),
                         SizedBox(width: 6),
                         Text("ESTADO FINANCIERO"),
@@ -320,6 +362,7 @@ class _ModalReportesState extends State<ModalReportes>
                 controller: _tabController,
                 children: [
                   _buildTabCierreDiario(),
+                  _buildTabDiarioPorCuenta(),
                   _buildTabEstadoFinanciero(),
                   _buildTabNomina(),
                 ],
@@ -629,7 +672,418 @@ class _ModalReportesState extends State<ModalReportes>
   }
 
   // ==========================================================================
-  // PESTAÑA 2: ESTADO FINANCIERO (TABLA COMPACTA CON REFERENCIAL EN $)
+  // PESTAÑA 2: DIARIO POR CUENTA (obtenerResumenDiarioPorCuenta)
+  // ==========================================================================
+
+  Widget _buildTabDiarioPorCuenta() {
+    final tasaBCV = _toDouble(_dataDiarioCta?['tasaBCV']) > 0
+        ? _toDouble(_dataDiarioCta?['tasaBCV'])
+        : widget.tasaUSD;
+    final tasaUSDT = _toDouble(_dataDiarioCta?['tasaUSDT']) > 0
+        ? _toDouble(_dataDiarioCta?['tasaUSDT'])
+        : widget.tasaUSDT;
+
+    final totalVentasBs = _toDouble(_dataDiarioCta?['totalVentasBs']);
+    final totalVentasUsdRaw = _toDouble(_dataDiarioCta?['totalVentasUsd']);
+    final totalVentasUsd = totalVentasUsdRaw > 0
+        ? totalVentasUsdRaw
+        : (tasaBCV > 0 ? totalVentasBs / tasaBCV : 0.0);
+
+    final totalEntradasBs = _toDouble(_dataDiarioCta?['totalEntradasBs']);
+    final totalSalidasBs = _toDouble(_dataDiarioCta?['totalSalidasBs']);
+    final flujoNetoBs = totalEntradasBs - totalSalidasBs;
+    final cuentas = List.from(_dataDiarioCta?['cuentas'] ?? []);
+
+    return Padding(
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              _buildBotonFecha(_fechaDiarioCta, () async {
+                final f = await _seleccionarFecha(_fechaDiarioCta);
+                if (f is DateTime) {
+                  setState(() => _fechaDiarioCta = f);
+                  _cargarDiarioPorCuenta();
+                }
+              }),
+              const SizedBox(width: 8),
+              SizedBox(
+                height: 30,
+                child: ElevatedButton.icon(
+                  onPressed: _cargandoDiarioCta ? null : _cargarDiarioPorCuenta,
+                  icon: const Icon(Icons.refresh, size: 14),
+                  label:
+                      const Text("Actualizar", style: TextStyle(fontSize: 11)),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: _azulHeader,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(5)),
+                  ),
+                ),
+              ),
+              const Spacer(),
+              Text(
+                "BCV: ${tasaBCV.toStringAsFixed(2)} Bs/\$  |  USDT: ${tasaUSDT.toStringAsFixed(2)} Bs",
+                style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.grey.shade700),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          if (_cargandoDiarioCta)
+            const Expanded(child: Center(child: CircularProgressIndicator()))
+          else if (_errorDiarioCta != null)
+            Expanded(
+              child: Center(
+                child: Text(_errorDiarioCta!,
+                    style: const TextStyle(color: Colors.red, fontSize: 12)),
+              ),
+            )
+          else ...[
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: Colors.grey.shade50,
+                borderRadius: BorderRadius.circular(5),
+                border: Border.all(color: Colors.grey.shade300),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: _buildMetricaPlano(
+                      "Ventas del Día",
+                      "${_fmt.format(totalVentasBs)} Bs",
+                      "≈ \$ ${_fmt.format(totalVentasUsd)}",
+                      Colors.green.shade700,
+                    ),
+                  ),
+                  Container(width: 1, height: 30, color: Colors.grey.shade300),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _buildMetricaPlano(
+                      "Total Entradas",
+                      "+${_fmt.format(totalEntradasBs)} Bs",
+                      "≈ \$ ${_fmt.format(tasaBCV > 0 ? totalEntradasBs / tasaBCV : 0)}",
+                      Colors.green.shade700,
+                    ),
+                  ),
+                  Container(width: 1, height: 30, color: Colors.grey.shade300),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _buildMetricaPlano(
+                      "Total Salidas",
+                      "-${_fmt.format(totalSalidasBs)} Bs",
+                      "≈ \$ ${_fmt.format(tasaBCV > 0 ? totalSalidasBs / tasaBCV : 0)}",
+                      Colors.red.shade700,
+                    ),
+                  ),
+                  Container(width: 1, height: 30, color: Colors.grey.shade300),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _buildMetricaPlano(
+                      "Flujo Neto del Día",
+                      "${flujoNetoBs >= 0 ? '+' : ''}${_fmt.format(flujoNetoBs)} Bs",
+                      "≈ \$ ${_fmt.format(tasaBCV > 0 ? flujoNetoBs / tasaBCV : 0)}",
+                      flujoNetoBs >= 0 ? _azulHeader : Colors.red.shade800,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 10),
+            Expanded(
+              child: cuentas.isEmpty
+                  ? Center(
+                      child: Text(
+                        "Sin actividad registrada por cuenta en esta fecha.",
+                        style: TextStyle(
+                            fontSize: 12, color: Colors.grey.shade600),
+                      ),
+                    )
+                  : Container(
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(5),
+                        border: Border.all(color: Colors.grey.shade300),
+                      ),
+                      child: Column(
+                        children: [
+                          Container(
+                            height: 30,
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                            decoration: BoxDecoration(
+                              color: Colors.grey.shade100,
+                              borderRadius: const BorderRadius.vertical(
+                                  top: Radius.circular(5)),
+                              border: Border(
+                                  bottom:
+                                      BorderSide(color: Colors.grey.shade300)),
+                            ),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  flex: 3,
+                                  child: Text("CUENTA",
+                                      style: _estiloHeaderTabla()),
+                                ),
+                                Expanded(
+                                  flex: 3,
+                                  child: Text("INICIAL",
+                                      textAlign: TextAlign.right,
+                                      style: _estiloHeaderTabla()),
+                                ),
+                                Expanded(
+                                  flex: 3,
+                                  child: Text("ENTRADAS",
+                                      textAlign: TextAlign.right,
+                                      style: _estiloHeaderTabla()),
+                                ),
+                                Expanded(
+                                  flex: 3,
+                                  child: Text("SALIDAS",
+                                      textAlign: TextAlign.right,
+                                      style: _estiloHeaderTabla()),
+                                ),
+                                Expanded(
+                                  flex: 3,
+                                  child: Text("NETO DÍA",
+                                      textAlign: TextAlign.right,
+                                      style: _estiloHeaderTabla()),
+                                ),
+                                Expanded(
+                                  flex: 3,
+                                  child: Text("SALDO FINAL",
+                                      textAlign: TextAlign.right,
+                                      style: _estiloHeaderTabla()),
+                                ),
+                                const SizedBox(width: 26),
+                              ],
+                            ),
+                          ),
+                          Expanded(
+                            child: ListView.separated(
+                              itemCount: cuentas.length,
+                              separatorBuilder: (_, __) => Divider(
+                                  height: 1, color: Colors.grey.shade200),
+                              itemBuilder: (context, idx) {
+                                final cta = Map.from(cuentas[idx]);
+                                final idCta =
+                                    (cta['id'] ?? cta['cuentaId'] ?? '')
+                                        .toString();
+                                final nombre =
+                                    (cta['nombre'] ?? cta['cuenta'] ?? 'Cuenta')
+                                        .toString();
+                                final nombreUp = nombre.toUpperCase();
+                                final moneda = (cta['moneda'] ?? '')
+                                    .toString()
+                                    .toUpperCase();
+
+                                final esUsdt = moneda == 'USDT' ||
+                                    nombreUp.contains('USDT');
+                                final esUsd = !esUsdt &&
+                                    (moneda == 'USD' ||
+                                        nombreUp.contains('USD') ||
+                                        nombreUp.contains('\$'));
+                                final esDivisa = esUsdt || esUsd;
+                                final tasaConv = esUsdt ? tasaUSDT : tasaBCV;
+                                final simboloDiv = esUsdt ? 'USDT' : '\$';
+
+                                final saldoIni = _toDouble(
+                                    cta['saldoInicial'] ??
+                                        cta['inicial'] ??
+                                        cta['saldoAnterior']);
+                                final entradas = _toDouble(cta['entradas'] ??
+                                    cta['ingresos'] ??
+                                    cta['totalEntradas']);
+                                final salidas = _toDouble(cta['salidas'] ??
+                                    cta['egresos'] ??
+                                    cta['totalSalidas']);
+                                final neto = cta.containsKey('neto')
+                                    ? _toDouble(cta['neto'])
+                                    : (cta.containsKey('variacion')
+                                        ? _toDouble(cta['variacion'])
+                                        : (entradas - salidas));
+                                final saldoFin = cta.containsKey('saldoFinal')
+                                    ? _toDouble(cta['saldoFinal'])
+                                    : (cta.containsKey('saldo')
+                                        ? _toDouble(cta['saldo'])
+                                        : (saldoIni + entradas - salidas));
+
+                                final cantMovs = cta['movimientos'] is List
+                                    ? (cta['movimientos'] as List).length
+                                    : (_toDouble(cta['cantidad'] ??
+                                            cta['operaciones']))
+                                        .toInt();
+
+                                String fmtPri(double v,
+                                    {bool conSigno = false}) {
+                                  final pref = conSigno && v > 0 ? '+' : '';
+                                  if (esDivisa) {
+                                    return "$pref$simboloDiv ${_fmt.format(v)}";
+                                  }
+                                  return "$pref${_fmt.format(v)} Bs";
+                                }
+
+                                String fmtSec(double v) {
+                                  if (esDivisa) {
+                                    return "≈ ${_fmt.format(v * tasaConv)} Bs";
+                                  }
+                                  return "\$ ${_fmt.format(tasaBCV > 0 ? v / tasaBCV : 0)}";
+                                }
+
+                                final fechaApi =
+                                    _fmtApi.format(_fechaDiarioCta);
+
+                                return InkWell(
+                                  onTap: () => _abrirSubModalMovimientos(
+                                    cuentaId: idCta.isNotEmpty ? idCta : nombre,
+                                    nombreCuenta: nombre,
+                                    fechaDesde: fechaApi,
+                                    fechaHasta: fechaApi,
+                                    tasaRef: tasaBCV,
+                                  ),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 10, vertical: 7),
+                                    child: Row(
+                                      children: [
+                                        Expanded(
+                                          flex: 3,
+                                          child: Row(
+                                            children: [
+                                              Flexible(
+                                                child: Text(
+                                                  nombre,
+                                                  style: const TextStyle(
+                                                      fontSize: 11,
+                                                      fontWeight:
+                                                          FontWeight.bold),
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                ),
+                                              ),
+                                              if (cantMovs > 0) ...[
+                                                const SizedBox(width: 5),
+                                                Container(
+                                                  padding: const EdgeInsets
+                                                      .symmetric(
+                                                      horizontal: 5,
+                                                      vertical: 1),
+                                                  decoration: BoxDecoration(
+                                                    color: Colors.grey.shade100,
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                            3),
+                                                    border: Border.all(
+                                                        color: Colors
+                                                            .grey.shade300),
+                                                  ),
+                                                  child: Text(
+                                                    "$cantMovs",
+                                                    style: TextStyle(
+                                                        fontSize: 9,
+                                                        fontWeight:
+                                                            FontWeight.w600,
+                                                        color: Colors
+                                                            .grey.shade700),
+                                                  ),
+                                                ),
+                                              ],
+                                            ],
+                                          ),
+                                        ),
+                                        Expanded(
+                                          flex: 3,
+                                          child: _buildCeldaDual(
+                                            fmtPri(saldoIni),
+                                            fmtSec(saldoIni),
+                                            colorBs: Colors.grey.shade800,
+                                          ),
+                                        ),
+                                        Expanded(
+                                          flex: 3,
+                                          child: _buildCeldaDual(
+                                            entradas > 0
+                                                ? fmtPri(entradas,
+                                                    conSigno: true)
+                                                : fmtPri(0),
+                                            fmtSec(entradas),
+                                            colorBs: entradas > 0
+                                                ? Colors.green.shade700
+                                                : Colors.grey.shade500,
+                                          ),
+                                        ),
+                                        Expanded(
+                                          flex: 3,
+                                          child: _buildCeldaDual(
+                                            salidas > 0
+                                                ? (esDivisa
+                                                    ? "-$simboloDiv ${_fmt.format(salidas)}"
+                                                    : "-${_fmt.format(salidas)} Bs")
+                                                : fmtPri(0),
+                                            fmtSec(salidas),
+                                            colorBs: salidas > 0
+                                                ? Colors.red.shade700
+                                                : Colors.grey.shade500,
+                                          ),
+                                        ),
+                                        Expanded(
+                                          flex: 3,
+                                          child: _buildCeldaDual(
+                                            fmtPri(neto, conSigno: true),
+                                            fmtSec(neto),
+                                            colorBs: neto >= 0
+                                                ? _azulHeader
+                                                : Colors.red.shade800,
+                                            negrita: true,
+                                          ),
+                                        ),
+                                        Expanded(
+                                          flex: 3,
+                                          child: _buildCeldaDual(
+                                            fmtPri(saldoFin),
+                                            fmtSec(saldoFin),
+                                            colorBs: saldoFin < 0
+                                                ? Colors.red.shade800
+                                                : Colors.black87,
+                                            negrita: true,
+                                          ),
+                                        ),
+                                        SizedBox(
+                                          width: 26,
+                                          child: Align(
+                                            alignment: Alignment.centerRight,
+                                            child: Icon(Icons.chevron_right,
+                                                size: 16,
+                                                color: Colors.grey.shade500),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  // ==========================================================================
+  // PESTAÑA 3: ESTADO FINANCIERO (TABLA COMPACTA CON REFERENCIAL EN $)
   // ==========================================================================
 
   Widget _buildTabEstadoFinanciero() {
@@ -975,7 +1429,7 @@ class _ModalReportesState extends State<ModalReportes>
   }
 
   // ==========================================================================
-  // PESTAÑA 3: NÓMINA (TABLA COMPACTA CON REFERENCIAL EN $)
+  // PESTAÑA 4: NÓMINA (TABLA COMPACTA CON REFERENCIAL EN $)
   // ==========================================================================
 
   Widget _buildTabNomina() {

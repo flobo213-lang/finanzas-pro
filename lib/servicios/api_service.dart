@@ -490,6 +490,37 @@ class ApiService {
     };
   }
 
+  static Future<Map<String, dynamic>> obtenerResumenDiarioPorCuenta(
+      String fecha) async {
+    try {
+      final response = await http
+          .get(
+            Uri.parse(
+                "$urlAppScript?action=obtenerResumenDiarioPorCuenta&fecha=$fecha"),
+          )
+          .timeout(const Duration(seconds: 120));
+      if (response.statusCode == 200) {
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map<String, dynamic>) {
+          return decoded;
+        }
+      }
+    } catch (e) {
+      if (kDebugMode) print("Error obtenerResumenDiarioPorCuenta: $e");
+    }
+    return {
+      "status": "ERROR",
+      "fecha": fecha,
+      "tasaBCV": 0.0,
+      "tasaUSDT": 0.0,
+      "totalVentasBs": 0.0,
+      "totalVentasUsd": 0.0,
+      "totalEntradasBs": 0.0,
+      "totalSalidasBs": 0.0,
+      "cuentas": []
+    };
+  }
+
   // ==========================================================================
   // POSTS PÚBLICOS
   // ==========================================================================
