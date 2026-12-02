@@ -17,11 +17,12 @@ class ModalReportes extends StatefulWidget {
   });
 
   @override
-  State<ModalReportes> createState() => _ModalReportesState();
+  State createState() => _ModalReportesState();
 }
 
-class _ModalReportesState extends State<ModalReportes>
-    with SingleTickerProviderStateMixin {
+class _ModalReportesState extends State with SingleTickerProviderStateMixin {
+  ModalReportes get _w => widget as ModalReportes;
+
   static const Color _azulHeader = Color(0xFF0F52BA);
   final NumberFormat _fmt =
       NumberFormat.currency(locale: 'es_VE', symbol: '', decimalDigits: 2);
@@ -30,66 +31,63 @@ class _ModalReportesState extends State<ModalReportes>
 
   late TabController _tabController;
 
-  // --- ESTADO PESTAÑA 1: CIERRE DIARIO ---
-  DateTime _fechaCierre = DateTime.now();
-  bool _cargandoCierre = false;
-  String? _errorCierre;
-  Map? _dataCierre;
+  // --- PESTAÑA 1: CIERRE Y ARQUEO DIARIO ---
+  DateTime _fechaDiario = DateTime.now();
+  bool _cargandoDiario = false;
+  String? _errorDiario;
+  Map? _dataDiario;
 
-  // --- ESTADO PESTAÑA 2: DIARIO POR CUENTA ---
-  DateTime _fechaDiarioCta = DateTime.now();
-  bool _cargandoDiarioCta = false;
-  String? _errorDiarioCta;
-  Map<String, dynamic>? _dataDiarioCta;
+  // --- PESTAÑA 2: MOVIMIENTOS Y BÚSQUEDA INTELIGENTE ---
+  late DateTime _fechaDesdeMov;
+  DateTime _fechaHastaMov = DateTime.now();
+  String _filtroDireccionMov = 'TODOS';
+  final TextEditingController _busquedaMovCtrl = TextEditingController();
+  bool _cargandoMov = false;
+  String? _errorMov;
+  List _movimientosPeriodo = [];
 
-  // --- ESTADO PESTAÑA 3: ESTADO FINANCIERO ---
-  late DateTime _fechaDesdeEF;
-  DateTime _fechaHastaEF = DateTime.now();
-  bool _cargandoEF = false;
-  String? _errorEF;
-  Map? _dataEF;
-
-  // --- ESTADO PESTAÑA 4: NÓMINA ---
-  late DateTime _fechaDesdeNom;
-  DateTime _fechaHastaNom = DateTime.now();
-  String _filtroTipoNom = 'TODOS';
-  final TextEditingController _busquedaNomCtrl = TextEditingController();
-  bool _cargandoNom = false;
-  String? _errorNom;
-  List _pagosNomina = [];
+  // --- PESTAÑA 3: BALANCE MACRO ---
+  late DateTime _fechaDesdeMacro;
+  DateTime _fechaHastaMacro = DateTime.now();
+  bool _cargandoMacro = false;
+  String? _errorMacro;
+  Map? _dataMacroEF;
+  List _movimientosMacro = [];
 
   @override
   void initState() {
     super.initState();
     final hoy = DateTime.now();
-    _fechaDesdeEF = DateTime(hoy.year, hoy.month, 1);
-    _fechaDesdeNom = DateTime(hoy.year, hoy.month, 1);
+    _fechaDesdeMov = DateTime(hoy.year, hoy.month, 1);
+    _fechaDesdeMacro = DateTime(hoy.year, hoy.month, 1);
 
-    _tabController = TabController(length: 4, vsync: this);
+    _tabController = TabController(length: 3, vsync: this);
     _tabController.addListener(() {
       if (_tabController.indexIsChanging) return;
       if (_tabController.index == 1 &&
-          _dataDiarioCta == null &&
-          !_cargandoDiarioCta) {
-        _cargarDiarioPorCuenta();
-      } else if (_tabController.index == 2 && _dataEF == null && !_cargandoEF) {
-        _cargarEstadoFinanciero();
-      } else if (_tabController.index == 3 &&
-          _pagosNomina.isEmpty &&
-          !_cargandoNom) {
-        _cargarNomina();
+          _movimientosPeriodo.isEmpty &&
+          !_cargandoMov) {
+        _cargarMovimientosBusqueda();
+      } else if (_tabController.index == 2 &&
+          _dataMacroEF == null &&
+          !_cargandoMacro) {
+        _cargarBalanceMacro();
       }
     });
 
-    _cargarCierreDiario();
+    _cargarCierreYArqueoDiario();
   }
 
   @override
   void dispose() {
     _tabController.dispose();
-    _busquedaNomCtrl.dispose();
+    _busquedaMovCtrl.dispose();
     super.dispose();
   }
+
+  // ==========================================================================
+  // UTILIDADES DE FORMATO Y NORMALIZACIÓN
+  // ==========================================================================
 
   double _toDouble(dynamic v) {
     if (v == null) return 0.0;
@@ -110,6 +108,184 @@ class _ModalReportesState extends State<ModalReportes>
     return txt.replaceAll(RegExp(r'\s{2,}'), ' ').trim();
   }
 
+  String _normalizarTexto(String texto) {
+    return texto
+        .toLowerCase()
+        .replaceAll('á', 'a')
+        .replaceAll('é', 'e')
+        .replaceAll('í', 'i')
+        .replaceAll('ó', 'o')
+        .replaceAll('ú', 'u')
+        .replaceAll('ü', 'u')
+        .replaceAll('ñ', 'n');
+  }
+
+  String _extraerFechaIso(dynamic rawFecha) {
+    final s = (rawFecha ?? '').toString().trim();
+    if (s.length >= 10 && s[4] == '-' && s[7] == '-') {
+      return s.substring(0, 10);
+    }
+    if (s.length >= 10 && s[2] == '/' && s[5] == '/') {
+      final p = s.substring(0, 10).split('/');
+      if (p.length == 3) return '${p[2]}-${p[1]}-${p[0]}';
+    }
+    return s;
+  }
+
+  bool _estaEnRango(String fechaIso, String desdeIso, String hastaIso) {
+    if (fechaIso.isEmpty) return false;
+    return fechaIso.compareTo(desdeIso) >= 0 &&
+        fechaIso.compareTo(hastaIso) <= 0;
+  }
+
+  /// Devuelve: 'INGRESO', 'EGRESO' o 'TRANSFERENCIA'
+  String _direccionMovimiento(Map m) {
+    final tipo = (m['tipo'] ?? '').toString().toUpperCase().trim();
+    final cat = (m['categoria'] ?? '').toString().toUpperCase().trim();
+    final signo = (m['signo'] ?? '').toString().trim();
+
+    if (tipo.contains('COMPRA_DIVISA') ||
+        tipo.contains('VENTA_DIVISA') ||
+        tipo.contains('TRANSFERENCIA') ||
+        tipo.contains('TRASPASO') ||
+        tipo.contains('CANJE') ||
+        cat.contains('COMPRA_DIVISA') ||
+        cat.contains('TRANSFERENCIA')) {
+      return 'TRANSFERENCIA';
+    }
+
+    if (signo == '+') return 'INGRESO';
+    if (signo == '-') return 'EGRESO';
+
+    if (tipo.contains('INGRESO') ||
+        tipo.contains('VENTA') ||
+        tipo.contains('CIERRE') ||
+        tipo.contains('ENTRADA') ||
+        tipo.contains('ABONO') ||
+        cat.contains('VENTA') ||
+        cat.contains('INGRESO')) {
+      return 'INGRESO';
+    }
+
+    if (tipo.contains('EGRESO') ||
+        tipo.contains('GASTO') ||
+        tipo.contains('NOMINA') ||
+        tipo.contains('NÓMINA') ||
+        tipo.contains('LIQUIDACION') ||
+        tipo.contains('PROVEEDOR') ||
+        tipo.contains('SERVICIO') ||
+        tipo.contains('PERSONAL') ||
+        tipo.contains('SALIDA') ||
+        tipo.contains('COMISION')) {
+      return 'EGRESO';
+    }
+
+    return _toDouble(m['efectivo']) > 0 ? 'INGRESO' : 'EGRESO';
+  }
+
+  double _montoBsMovimiento(Map m) {
+    final mBs = _toDouble(m['montoBs']).abs();
+    if (mBs > 0) return mBs;
+
+    final mNeto = _toDouble(m['montoNeto']).abs();
+    final moneda = (m['moneda'] ?? '').toString().toUpperCase().trim();
+    final tasa = _tasaMovimiento(m);
+
+    if (mNeto > 0) {
+      if ((moneda == 'USD' || moneda == 'USDT') &&
+          _toDouble(m['monto']).abs() == mNeto &&
+          tasa > 0) {
+        return mNeto * tasa;
+      }
+      return mNeto;
+    }
+
+    final ef = _toDouble(m['efectivo']).abs();
+    if (ef > 0) return ef;
+
+    final monto = _toDouble(m['monto']).abs();
+    if ((moneda == 'USD' || moneda == 'USDT') && tasa > 0) {
+      return monto * tasa;
+    }
+    return monto;
+  }
+
+  double _tasaMovimiento(Map m) {
+    final tUsd = _toDouble(m['tasaUsd']);
+    if (tUsd > 0) return tUsd;
+    final t = _toDouble(m['tasa']);
+    if (t > 0) return t;
+    final tUsdt = _toDouble(m['tasaUsdt']);
+    if (tUsdt > 0) return tUsdt;
+    return _w.tasaUSD > 0 ? _w.tasaUSD : 1.0;
+  }
+
+  double _montoUsdMovimiento(Map m) {
+    final moneda = (m['moneda'] ?? '').toString().toUpperCase().trim();
+    if (moneda == 'USD' || moneda == 'USDT') {
+      final mOrig = _toDouble(m['monto']).abs();
+      if (mOrig > 0) return mOrig;
+    }
+    final bs = _montoBsMovimiento(m);
+    final tasa = _tasaMovimiento(m);
+    return tasa > 0 ? bs / tasa : 0.0;
+  }
+
+  String _clasificarRubro(Map m) {
+    final dir = _direccionMovimiento(m);
+    final tipo = _normalizarTexto((m['tipo'] ?? '').toString());
+    final cat = _normalizarTexto((m['categoria'] ?? '').toString());
+    final conc = _normalizarTexto(_limpiarConcepto(m['concepto']));
+    final todo = '$tipo $cat $conc';
+
+    if (dir == 'TRANSFERENCIA') {
+      return 'Cambios y Transferencias';
+    }
+
+    if (dir == 'INGRESO') {
+      if (todo.contains('cierre') || todo.contains('venta')) {
+        return 'Ventas y Cierres';
+      }
+      if (todo.contains('interes')) {
+        return 'Intereses / Abonos';
+      }
+      return 'Otros Ingresos';
+    }
+
+    if (todo.contains('nomina') ||
+        todo.contains('liquidacion') ||
+        todo.contains('sueldo') ||
+        todo.contains('prestacion')) {
+      return 'Nómina y Liquidaciones';
+    }
+    if (todo.contains('proveedor') ||
+        todo.contains('mercancia') ||
+        todo.contains('factura') ||
+        todo.contains('compra')) {
+      return 'Proveedores y Mercancía';
+    }
+    if (todo.contains('personal') ||
+        todo.contains('socio') ||
+        todo.contains('retiro')) {
+      return 'Gastos Personales';
+    }
+    if (todo.contains('comision')) {
+      return 'Comisiones Bancarias';
+    }
+    if (todo.contains('servicio') ||
+        todo.contains('luz') ||
+        todo.contains('agua') ||
+        todo.contains('internet') ||
+        todo.contains('alquiler') ||
+        todo.contains('moto') ||
+        todo.contains('taxi') ||
+        todo.contains('flete') ||
+        todo.contains('gasto')) {
+      return 'Servicios y Operativos';
+    }
+    return 'Otros Egresos';
+  }
+
   Future _getApi(String action, Map params) async {
     try {
       final queryParams = params.entries
@@ -120,7 +296,7 @@ class _ModalReportesState extends State<ModalReportes>
           : '${ApiService.urlAppScript}?action=$action&$queryParams';
 
       final response =
-          await http.get(Uri.parse(url)).timeout(const Duration(seconds: 22));
+          await http.get(Uri.parse(url)).timeout(const Duration(seconds: 25));
       if (response.statusCode == 200) {
         final decoded = jsonDecode(response.body);
         if (decoded is Map) return Map.from(decoded);
@@ -144,112 +320,343 @@ class _ModalReportesState extends State<ModalReportes>
   }
 
   // ==========================================================================
-  // CARGA DE DATOS POR PESTAÑA
+  // CARGA DE DATOS POR PESTAÑA (COMPATIBLE CON ENDPOINTS DESPLEGADOS)
   // ==========================================================================
 
-  Future _cargarCierreDiario() async {
+  Future _cargarCierreYArqueoDiario() async {
     setState(() {
-      _cargandoCierre = true;
-      _errorCierre = null;
+      _cargandoDiario = true;
+      _errorDiario = null;
     });
-    final res = await _getApi('obtenerResumenCierreDiario', {
-      'fecha': _fmtApi.format(_fechaCierre),
-    });
+    final fechaStr = _fmtApi.format(_fechaDiario);
+
+    final resultados = await Future.wait([
+      _getApi('obtenerResumenDiarioPorCuenta', {'fecha': fechaStr}),
+      _getApi('obtenerConsultasConFecha', {'fecha': fechaStr}),
+    ]);
+
     if (!mounted) return;
-    setState(() {
-      _cargandoCierre = false;
-      if (res is Map && res['status'] == 'SUCCESS') {
-        _dataCierre = res;
-      } else {
-        _errorCierre =
-            (res?['mensaje'] ?? 'Error al cargar cierre diario').toString();
+
+    final resDiario = resultados[0];
+    final resMovs = resultados[1];
+
+    if (resDiario is Map && resDiario['status'] == 'SUCCESS') {
+      setState(() {
+        _cargandoDiario = false;
+        _dataDiario = resDiario;
+      });
+      return;
+    }
+
+    // Respaldo inteligente usando obtenerConsultasConFecha&fecha=YYYY-MM-DD
+    if (resMovs is Map && resMovs['status'] == 'SUCCESS') {
+      final movs = List.from(resMovs['movimientos'] ?? []);
+      double totalVentasBs = 0.0;
+      double totalEntradasBs = 0.0;
+      double totalSalidasBs = 0.0;
+      double tasaBcvDia = _w.tasaUSD;
+      double tasaUsdtDia = _w.tasaUSDT;
+
+      final Map resumenPorCuenta = {};
+
+      void acumularCuenta(
+          String cuentaRaw, double ent, double sal, String mon) {
+        final cta = cuentaRaw.trim();
+        if (cta.isEmpty ||
+            cta.toUpperCase() == 'VARIAS' ||
+            cta.toUpperCase().contains('VENTAS / COBROS')) {
+          return;
+        }
+        final entry = resumenPorCuenta.putIfAbsent(
+          cta,
+          () => {
+            'id': cta,
+            'nombre': cta,
+            'moneda': mon,
+            'saldoInicial': 0.0,
+            'entradas': 0.0,
+            'salidas': 0.0,
+            'saldoFinal': 0.0,
+          },
+        );
+        entry['entradas'] = _toDouble(entry['entradas']) + ent;
+        entry['salidas'] = _toDouble(entry['salidas']) + sal;
+        entry['saldoFinal'] =
+            _toDouble(entry['entradas']) - _toDouble(entry['salidas']);
       }
+
+      for (final item in movs) {
+        if (item is! Map) continue;
+        final dir = _direccionMovimiento(item);
+        final bs = _montoBsMovimiento(item);
+        final tUsd = _toDouble(item['tasaUsd']);
+        final tUsdt = _toDouble(item['tasaUsdt']);
+        if (tUsd > 0) tasaBcvDia = tUsd;
+        if (tUsdt > 0) tasaUsdtDia = tUsdt;
+
+        final tipoUp = (item['tipo'] ?? '').toString().toUpperCase();
+        final catUp = (item['categoria'] ?? '').toString().toUpperCase();
+        final origen = (item['origen'] ?? item['cuenta'] ?? '').toString();
+        final destino = (item['destino'] ?? '').toString();
+        final moneda = (item['moneda'] ?? 'BS').toString().toUpperCase();
+
+        if (dir == 'INGRESO') {
+          totalEntradasBs += bs;
+          if (tipoUp.contains('VENTA') ||
+              tipoUp.contains('CIERRE') ||
+              catUp.contains('VENTA') ||
+              origen.toUpperCase().contains('VENTAS')) {
+            totalVentasBs += bs;
+          }
+          final ctaDest = destino.isNotEmpty ? destino : origen;
+          acumularCuenta(ctaDest, bs, 0.0, 'BS');
+        } else if (dir == 'EGRESO') {
+          totalSalidasBs += bs;
+          acumularCuenta(origen, 0.0, bs, 'BS');
+        } else {
+          // TRANSFERENCIA / COMPRA_DIVISA
+          acumularCuenta(origen, 0.0, bs, 'BS');
+          final montoDest = (moneda == 'USD' || moneda == 'USDT')
+              ? _toDouble(item['monto']).abs()
+              : bs;
+          acumularCuenta(destino, montoDest, 0.0, moneda);
+        }
+      }
+
+      setState(() {
+        _cargandoDiario = false;
+        _dataDiario = {
+          'status': 'SUCCESS',
+          'tasaBCV': tasaBcvDia,
+          'tasaUSDT': tasaUsdtDia,
+          'totalVentasBs': totalVentasBs,
+          'totalEntradasBs': totalEntradasBs,
+          'totalSalidasBs': totalSalidasBs,
+          'cuentas': resumenPorCuenta.values.toList(),
+        };
+      });
+      return;
+    }
+
+    setState(() {
+      _cargandoDiario = false;
+      _errorDiario = ((resDiario is Map ? resDiario['mensaje'] : null) ??
+              'Error al cargar cierre y arqueo diario')
+          .toString();
     });
   }
 
-  Future<void> _cargarDiarioPorCuenta() async {
+  Future _cargarMovimientosBusqueda() async {
     setState(() {
-      _cargandoDiarioCta = true;
-      _errorDiarioCta = null;
+      _cargandoMov = true;
+      _errorMov = null;
     });
-    final res = await ApiService.obtenerResumenDiarioPorCuenta(
-      _fmtApi.format(_fechaDiarioCta),
-    );
-    if (!mounted) return;
-    setState(() {
-      _cargandoDiarioCta = false;
-      if (res['status'] == 'SUCCESS') {
-        _dataDiarioCta = res;
-      } else {
-        _errorDiarioCta =
-            (res['mensaje'] ?? 'Error al cargar resumen diario por cuenta')
-                .toString();
-      }
-    });
-  }
 
-  Future _cargarEstadoFinanciero() async {
-    setState(() {
-      _cargandoEF = true;
-      _errorEF = null;
-    });
-    final res = await _getApi('obtenerEstadoFinanciero', {
-      'fechaDesde': _fmtApi.format(_fechaDesdeEF),
-      'fechaHasta': _fmtApi.format(_fechaHastaEF),
-    });
+    // El backend soporta fecha="" para devolver el historial completo sin error CORS
+    final res = await _getApi('obtenerConsultasConFecha', {'fecha': ''});
     if (!mounted) return;
-    setState(() {
-      _cargandoEF = false;
-      if (res is Map && res['status'] == 'SUCCESS') {
-        _dataEF = res;
-      } else {
-        _errorEF =
-            (res?['mensaje'] ?? 'Error al cargar estado financiero').toString();
-      }
-    });
-  }
 
-  Future _cargarNomina() async {
-    setState(() {
-      _cargandoNom = true;
-      _errorNom = null;
-    });
-    final res = await _getApi('obtenerConsultasConFecha', {
-      'fechaDesde': _fmtApi.format(_fechaDesdeNom),
-      'fechaHasta': _fmtApi.format(_fechaHastaNom),
-    });
-    if (!mounted) return;
     if (res is! Map || res['status'] != 'SUCCESS') {
       setState(() {
-        _cargandoNom = false;
-        _errorNom = (res?['mensaje'] ?? 'Error al consultar pagos de nómina')
+        _cargandoMov = false;
+        _errorMov = ((res is Map ? res['mensaje'] : null) ??
+                'Error al consultar movimientos')
             .toString();
       });
       return;
     }
 
-    final rawMovs = List.from(res['movimientos'] ?? []);
-    final listaNom = [];
+    final desdeIso = _fmtApi.format(_fechaDesdeMov);
+    final hastaIso = _fmtApi.format(_fechaHastaMov);
 
-    for (final item in rawMovs) {
-      if (item is! Map) continue;
-      final m = Map.from(item);
-      final tipo = (m['tipo'] ?? '').toString().toUpperCase();
-      final cat = (m['categoria'] ?? '').toString().toUpperCase();
-      if (tipo.contains('NOMINA') ||
-          tipo.contains('LIQUIDACION') ||
-          cat == 'NOMINA' ||
-          cat == 'LIQUIDACION') {
-        listaNom.add(m);
+    final rawList = List.from(res['movimientos'] ?? []);
+    final lista = [];
+    for (final item in rawList) {
+      if (item is Map) {
+        final mapItem = Map.from(item);
+        final fechaItem = _extraerFechaIso(mapItem['fecha']);
+        if (_estaEnRango(fechaItem, desdeIso, hastaIso)) {
+          mapItem['fecha'] = fechaItem;
+          lista.add(mapItem);
+        }
       }
     }
 
-    listaNom.sort((a, b) =>
+    lista.sort((a, b) =>
         (b['fecha'] ?? '').toString().compareTo((a['fecha'] ?? '').toString()));
 
     setState(() {
-      _cargandoNom = false;
-      _pagosNomina = listaNom;
+      _cargandoMov = false;
+      _movimientosPeriodo = lista;
+    });
+  }
+
+  Future _cargarBalanceMacro() async {
+    setState(() {
+      _cargandoMacro = true;
+      _errorMacro = null;
+    });
+
+    final fDesde = _fmtApi.format(_fechaDesdeMacro);
+    final fHasta = _fmtApi.format(_fechaHastaMacro);
+
+    final resultados = await Future.wait([
+      _getApi('obtenerEstadoFinanciero', {
+        'fechaDesde': fDesde,
+        'fechaHasta': fHasta,
+      }),
+      _getApi('obtenerConsultasConFecha', {'fecha': ''}),
+      ApiService.obtenerSaldos(),
+    ]);
+
+    if (!mounted) return;
+
+    final resEF = resultados[0];
+    final resMovs = resultados[1];
+    final resSaldos = resultados[2];
+
+    final listaMovs = [];
+    if (resMovs is Map && resMovs['status'] == 'SUCCESS') {
+      for (final item in List.from(resMovs['movimientos'] ?? [])) {
+        if (item is Map) {
+          final mapItem = Map.from(item);
+          final fechaItem = _extraerFechaIso(mapItem['fecha']);
+          if (_estaEnRango(fechaItem, fDesde, fHasta)) {
+            mapItem['fecha'] = fechaItem;
+            listaMovs.add(mapItem);
+          }
+        }
+      }
+    }
+
+    if (resEF is Map && resEF['status'] == 'SUCCESS') {
+      setState(() {
+        _cargandoMacro = false;
+        _dataMacroEF = resEF;
+        _movimientosMacro = listaMovs;
+      });
+      return;
+    }
+
+    // Cálculo consolidado inteligente desde los movimientos del período + saldos actuales
+    double ingGlobalBs = 0.0;
+    double egrGlobalBs = 0.0;
+    double tasaIni = _w.tasaUSD;
+    double tasaFin = _w.tasaUSD;
+
+    final listaOrdenada = List.from(listaMovs);
+    listaOrdenada.sort((a, b) =>
+        (a['fecha'] ?? '').toString().compareTo((b['fecha'] ?? '').toString()));
+
+    for (int i = 0; i < listaOrdenada.length; i++) {
+      final m = listaOrdenada[i] as Map;
+      final t = _tasaMovimiento(m);
+      if (i == 0 && t > 0) tasaIni = t;
+      if (t > 0) tasaFin = t;
+    }
+
+    final Map cuentasMap = {};
+    if (resSaldos is Map) {
+      final mapaSaldos =
+          (resSaldos.containsKey('saldos') && resSaldos['saldos'] is Map)
+              ? Map.from(resSaldos['saldos'])
+              : resSaldos;
+
+      mapaSaldos.forEach((k, v) {
+        final nombre = k.toString().trim();
+        final up = nombre.toUpperCase();
+        if (nombre.isEmpty ||
+            up == 'STATUS' ||
+            up == 'EXITO' ||
+            up == 'MESSAGE' ||
+            up.contains('PAGO MOVIL') ||
+            up.contains('PAGO MÓVIL')) {
+          return;
+        }
+        final saldoActual = _toDouble(v is Map ? v['monto'] : v);
+        final esDivisa = up.contains('USD') || up.contains('USDT');
+        final tasaCta = up.contains('USDT') ? _w.tasaUSDT : tasaFin;
+        final saldoActualBs = esDivisa ? saldoActual * tasaCta : saldoActual;
+
+        cuentasMap[nombre] = {
+          'id': nombre,
+          'nombre': nombre,
+          'ingresosBs': 0.0,
+          'egresosBs': 0.0,
+          'saldoFinalBs': saldoActualBs,
+          'saldoFinalUsd': tasaFin > 0 ? saldoActualBs / tasaFin : 0.0,
+          'saldoInicialBs': saldoActualBs,
+          'saldoInicialUsd': tasaIni > 0 ? saldoActualBs / tasaIni : 0.0,
+          'devaluacionUsd': 0.0,
+        };
+      });
+    }
+
+    for (final item in listaMovs) {
+      if (item is! Map) continue;
+      final dir = _direccionMovimiento(item);
+      final bs = _montoBsMovimiento(item);
+      final origen = (item['origen'] ?? item['cuenta'] ?? '').toString().trim();
+      final destino = (item['destino'] ?? '').toString().trim();
+
+      if (dir == 'INGRESO') {
+        ingGlobalBs += bs;
+        final ctaDest = destino.isNotEmpty ? destino : origen;
+        if (cuentasMap.containsKey(ctaDest)) {
+          cuentasMap[ctaDest]['ingresosBs'] =
+              _toDouble(cuentasMap[ctaDest]['ingresosBs']) + bs;
+        }
+      } else if (dir == 'EGRESO') {
+        egrGlobalBs += bs;
+        if (cuentasMap.containsKey(origen)) {
+          cuentasMap[origen]['egresosBs'] =
+              _toDouble(cuentasMap[origen]['egresosBs']) + bs;
+        }
+      } else {
+        if (cuentasMap.containsKey(origen)) {
+          cuentasMap[origen]['egresosBs'] =
+              _toDouble(cuentasMap[origen]['egresosBs']) + bs;
+        }
+        if (cuentasMap.containsKey(destino)) {
+          cuentasMap[destino]['ingresosBs'] =
+              _toDouble(cuentasMap[destino]['ingresosBs']) + bs;
+        }
+      }
+    }
+
+    double devTotalUsd = 0.0;
+    for (final entry in cuentasMap.values) {
+      final cta = entry as Map;
+      final sFinBs = _toDouble(cta['saldoFinalBs']);
+      final ingBs = _toDouble(cta['ingresosBs']);
+      final egrBs = _toDouble(cta['egresosBs']);
+      final sIniBs = sFinBs - ingBs + egrBs;
+      final sIniUsd = tasaIni > 0 ? sIniBs / tasaIni : 0.0;
+      final sFinUsd = tasaFin > 0 ? sFinBs / tasaFin : 0.0;
+      final devUsd = (tasaIni > 0 && tasaFin > 0 && sIniBs > 0)
+          ? (sIniBs / tasaFin) - (sIniBs / tasaIni)
+          : 0.0;
+
+      cta['saldoInicialBs'] = sIniBs;
+      cta['saldoInicialUsd'] = sIniUsd;
+      cta['saldoFinalUsd'] = sFinUsd;
+      cta['devaluacionUsd'] = devUsd;
+      devTotalUsd += devUsd;
+    }
+
+    setState(() {
+      _cargandoMacro = false;
+      _movimientosMacro = listaMovs;
+      _dataMacroEF = {
+        'status': 'SUCCESS',
+        'tasas': {'inicial': tasaIni, 'final': tasaFin},
+        'resumenGlobal': {
+          'ingresosBs': ingGlobalBs,
+          'egresosBs': egrGlobalBs,
+          'devaluacionUsd': devTotalUsd,
+        },
+        'cuentas': cuentasMap.values.toList(),
+      };
     });
   }
 
@@ -317,7 +724,7 @@ class _ModalReportesState extends State<ModalReportes>
                       children: [
                         Icon(Icons.point_of_sale, size: 14),
                         SizedBox(width: 6),
-                        Text("CIERRE DIARIO"),
+                        Text("CIERRE Y ARQUEO DIARIO"),
                       ],
                     ),
                   ),
@@ -326,9 +733,9 @@ class _ModalReportesState extends State<ModalReportes>
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Icon(Icons.account_balance_wallet_outlined, size: 14),
+                        Icon(Icons.manage_search, size: 15),
                         SizedBox(width: 6),
-                        Text("DIARIO POR CUENTA"),
+                        Text("MOVIMIENTOS Y BÚSQUEDA"),
                       ],
                     ),
                   ),
@@ -339,18 +746,7 @@ class _ModalReportesState extends State<ModalReportes>
                       children: [
                         Icon(Icons.account_balance, size: 14),
                         SizedBox(width: 6),
-                        Text("ESTADO FINANCIERO"),
-                      ],
-                    ),
-                  ),
-                  Tab(
-                    height: 36,
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(Icons.badge_outlined, size: 14),
-                        SizedBox(width: 6),
-                        Text("NÓMINA"),
+                        Text("BALANCE MACRO"),
                       ],
                     ),
                   ),
@@ -361,10 +757,9 @@ class _ModalReportesState extends State<ModalReportes>
               child: TabBarView(
                 controller: _tabController,
                 children: [
-                  _buildTabCierreDiario(),
-                  _buildTabDiarioPorCuenta(),
-                  _buildTabEstadoFinanciero(),
-                  _buildTabNomina(),
+                  _buildTabCierreYArqueoDiario(),
+                  _buildTabMovimientosYBusqueda(),
+                  _buildTabBalanceMacro(),
                 ],
               ),
             ),
@@ -375,324 +770,53 @@ class _ModalReportesState extends State<ModalReportes>
   }
 
   // ==========================================================================
-  // PESTAÑA 1: CIERRE DIARIO (TABLA COMPACTA CON REFERENCIAL EN $)
+  // PESTAÑA 1: CIERRE Y ARQUEO DIARIO (FOTO EXACTA DEL DÍA)
   // ==========================================================================
 
-  Widget _buildTabCierreDiario() {
-    final tasaDia = _toDouble(_dataCierre?['tasaBCV']) > 0
-        ? _toDouble(_dataCierre?['tasaBCV'])
-        : widget.tasaUSD;
-    final totalVentas = _toDouble(_dataCierre?['totalVentasDia']);
-    final totalEgresos = _toDouble(_dataCierre?['totalEgresosDia']);
-    final netoJornada = totalVentas - totalEgresos;
-    final cuentas = List.from(_dataCierre?['cuentas'] ?? []);
+  Widget _buildTabCierreYArqueoDiario() {
+    final tasaBCV = _toDouble(_dataDiario?['tasaBCV']) > 0
+        ? _toDouble(_dataDiario?['tasaBCV'])
+        : _w.tasaUSD;
+    final tasaUSDT = _toDouble(_dataDiario?['tasaUSDT']) > 0
+        ? _toDouble(_dataDiario?['tasaUSDT'])
+        : _w.tasaUSDT;
 
-    return Padding(
-      padding: const EdgeInsets.all(14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              _buildBotonFecha(_fechaCierre, () async {
-                final f = await _seleccionarFecha(_fechaCierre);
-                if (f is DateTime) {
-                  setState(() => _fechaCierre = f);
-                  _cargarCierreDiario();
-                }
-              }),
-              const SizedBox(width: 8),
-              SizedBox(
-                height: 30,
-                child: ElevatedButton.icon(
-                  onPressed: _cargandoCierre ? null : _cargarCierreDiario,
-                  icon: const Icon(Icons.refresh, size: 14),
-                  label:
-                      const Text("Actualizar", style: TextStyle(fontSize: 11)),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: _azulHeader,
-                    foregroundColor: Colors.white,
-                    elevation: 0,
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(5)),
-                  ),
-                ),
-              ),
-              const Spacer(),
-              Text(
-                "Tasa BCV: ${tasaDia.toStringAsFixed(2)} Bs/\$",
-                style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.grey.shade700),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          if (_cargandoCierre)
-            const Expanded(child: Center(child: CircularProgressIndicator()))
-          else if (_errorCierre != null)
-            Expanded(
-              child: Center(
-                child: Text(_errorCierre!,
-                    style: const TextStyle(color: Colors.red, fontSize: 12)),
-              ),
-            )
-          else ...[
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              decoration: BoxDecoration(
-                color: Colors.grey.shade50,
-                borderRadius: BorderRadius.circular(5),
-                border: Border.all(color: Colors.grey.shade300),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: _buildMetricaPlano(
-                      "Venta total del día",
-                      "${_fmt.format(totalVentas)} Bs",
-                      "≈ \$ ${_fmt.format(tasaDia > 0 ? totalVentas / tasaDia : 0)}",
-                      Colors.green.shade700,
-                    ),
-                  ),
-                  Container(width: 1, height: 30, color: Colors.grey.shade300),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: _buildMetricaPlano(
-                      "Egresos / Gastos del día",
-                      "${_fmt.format(totalEgresos)} Bs",
-                      "≈ \$ ${_fmt.format(tasaDia > 0 ? totalEgresos / tasaDia : 0)}",
-                      Colors.red.shade700,
-                    ),
-                  ),
-                  Container(width: 1, height: 30, color: Colors.grey.shade300),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: _buildMetricaPlano(
-                      "Balance neto de jornada",
-                      "${_fmt.format(netoJornada)} Bs",
-                      "≈ \$ ${_fmt.format(tasaDia > 0 ? netoJornada / tasaDia : 0)}",
-                      netoJornada >= 0 ? _azulHeader : Colors.red.shade800,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 10),
-            Expanded(
-              child: cuentas.isEmpty
-                  ? Center(
-                      child: Text(
-                        "Sin movimientos por cuenta en esta jornada.",
-                        style: TextStyle(
-                            fontSize: 12, color: Colors.grey.shade600),
-                      ),
-                    )
-                  : Container(
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(5),
-                        border: Border.all(color: Colors.grey.shade300),
-                      ),
-                      child: Column(
-                        children: [
-                          Container(
-                            height: 30,
-                            padding: const EdgeInsets.symmetric(horizontal: 12),
-                            decoration: BoxDecoration(
-                              color: Colors.grey.shade100,
-                              borderRadius: const BorderRadius.vertical(
-                                  top: Radius.circular(5)),
-                              border: Border(
-                                  bottom:
-                                      BorderSide(color: Colors.grey.shade300)),
-                            ),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  flex: 3,
-                                  child: Text("CUENTA",
-                                      style: _estiloHeaderTabla()),
-                                ),
-                                Expanded(
-                                  flex: 3,
-                                  child: Text("INGRESOS (BS / \$)",
-                                      textAlign: TextAlign.right,
-                                      style: _estiloHeaderTabla()),
-                                ),
-                                Expanded(
-                                  flex: 3,
-                                  child: Text("EGRESOS (BS / \$)",
-                                      textAlign: TextAlign.right,
-                                      style: _estiloHeaderTabla()),
-                                ),
-                                Expanded(
-                                  flex: 3,
-                                  child: Text("NETO JORNADA (BS / \$)",
-                                      textAlign: TextAlign.right,
-                                      style: _estiloHeaderTabla()),
-                                ),
-                                const SizedBox(width: 28),
-                              ],
-                            ),
-                          ),
-                          Expanded(
-                            child: ListView.separated(
-                              itemCount: cuentas.length,
-                              separatorBuilder: (_, __) => Divider(
-                                  height: 1, color: Colors.grey.shade200),
-                              itemBuilder: (context, idx) {
-                                final cta = Map.from(cuentas[idx]);
-                                final idCta = (cta['id'] ?? '').toString();
-                                final nombre =
-                                    (cta['nombre'] ?? 'Cuenta').toString();
-                                final ing = _toDouble(cta['ingresos']);
-                                final egr = _toDouble(cta['egresos']);
-                                final neto = _toDouble(cta['saldoFinal']);
-                                final movs =
-                                    List.from(cta['movimientos'] ?? []);
-                                final fechaApi = _fmtApi.format(_fechaCierre);
-
-                                return InkWell(
-                                  onTap: () => _abrirSubModalMovimientos(
-                                    cuentaId: idCta.isNotEmpty ? idCta : nombre,
-                                    nombreCuenta: nombre,
-                                    fechaDesde: fechaApi,
-                                    fechaHasta: fechaApi,
-                                    tasaRef: tasaDia,
-                                  ),
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 12, vertical: 7),
-                                    child: Row(
-                                      children: [
-                                        Expanded(
-                                          flex: 3,
-                                          child: Row(
-                                            children: [
-                                              Flexible(
-                                                child: Text(
-                                                  nombre,
-                                                  style: const TextStyle(
-                                                      fontSize: 11.5,
-                                                      fontWeight:
-                                                          FontWeight.bold),
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                ),
-                                              ),
-                                              const SizedBox(width: 6),
-                                              Container(
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                        horizontal: 5,
-                                                        vertical: 1),
-                                                decoration: BoxDecoration(
-                                                  color: Colors.grey.shade100,
-                                                  borderRadius:
-                                                      BorderRadius.circular(3),
-                                                  border: Border.all(
-                                                      color:
-                                                          Colors.grey.shade300),
-                                                ),
-                                                child: Text(
-                                                  "${movs.length}",
-                                                  style: TextStyle(
-                                                      fontSize: 9.5,
-                                                      fontWeight:
-                                                          FontWeight.w600,
-                                                      color:
-                                                          Colors.grey.shade700),
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                        Expanded(
-                                          flex: 3,
-                                          child: _buildCeldaDual(
-                                            ing > 0
-                                                ? "+${_fmt.format(ing)} Bs"
-                                                : "0,00 Bs",
-                                            "\$ ${_fmt.format(tasaDia > 0 ? ing / tasaDia : 0)}",
-                                            colorBs: ing > 0
-                                                ? Colors.green.shade700
-                                                : Colors.grey.shade500,
-                                          ),
-                                        ),
-                                        Expanded(
-                                          flex: 3,
-                                          child: _buildCeldaDual(
-                                            egr > 0
-                                                ? "-${_fmt.format(egr)} Bs"
-                                                : "0,00 Bs",
-                                            "\$ ${_fmt.format(tasaDia > 0 ? egr / tasaDia : 0)}",
-                                            colorBs: egr > 0
-                                                ? Colors.red.shade700
-                                                : Colors.grey.shade500,
-                                          ),
-                                        ),
-                                        Expanded(
-                                          flex: 3,
-                                          child: _buildCeldaDual(
-                                            "${_fmt.format(neto)} Bs",
-                                            "≈ \$ ${_fmt.format(tasaDia > 0 ? neto / tasaDia : 0)}",
-                                            colorBs: neto >= 0
-                                                ? _azulHeader
-                                                : Colors.red.shade800,
-                                            negrita: true,
-                                          ),
-                                        ),
-                                        SizedBox(
-                                          width: 28,
-                                          child: Align(
-                                            alignment: Alignment.centerRight,
-                                            child: Icon(Icons.chevron_right,
-                                                size: 16,
-                                                color: Colors.grey.shade500),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                );
-                              },
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  // ==========================================================================
-  // PESTAÑA 2: DIARIO POR CUENTA (obtenerResumenDiarioPorCuenta)
-  // ==========================================================================
-
-  Widget _buildTabDiarioPorCuenta() {
-    final tasaBCV = _toDouble(_dataDiarioCta?['tasaBCV']) > 0
-        ? _toDouble(_dataDiarioCta?['tasaBCV'])
-        : widget.tasaUSD;
-    final tasaUSDT = _toDouble(_dataDiarioCta?['tasaUSDT']) > 0
-        ? _toDouble(_dataDiarioCta?['tasaUSDT'])
-        : widget.tasaUSDT;
-
-    final totalVentasBs = _toDouble(_dataDiarioCta?['totalVentasBs']);
-    final totalVentasUsdRaw = _toDouble(_dataDiarioCta?['totalVentasUsd']);
+    final totalVentasBs = _toDouble(_dataDiario?['totalVentasBs']);
+    final totalVentasUsdRaw = _toDouble(_dataDiario?['totalVentasUsd']);
     final totalVentasUsd = totalVentasUsdRaw > 0
         ? totalVentasUsdRaw
         : (tasaBCV > 0 ? totalVentasBs / tasaBCV : 0.0);
 
-    final totalEntradasBs = _toDouble(_dataDiarioCta?['totalEntradasBs']);
-    final totalSalidasBs = _toDouble(_dataDiarioCta?['totalSalidasBs']);
+    final rawEntradasBs = _toDouble(_dataDiario?['totalEntradasBs']);
+    final totalSalidasBs = _toDouble(_dataDiario?['totalSalidasBs']);
+    final cuentas = List.from(_dataDiario?['cuentas'] ?? []);
+
+    double sumaEntradasCuentasBs = 0.0;
+    for (final item in cuentas) {
+      if (item is! Map) continue;
+      final nombreUp =
+          (item['nombre'] ?? item['cuenta'] ?? '').toString().toUpperCase();
+      final moneda = (item['moneda'] ?? '').toString().toUpperCase();
+      final esUsdt = moneda == 'USDT' || nombreUp.contains('USDT');
+      final esUsd = !esUsdt && (moneda == 'USD' || nombreUp.contains('USD'));
+      final factor = esUsdt ? tasaUSDT : (esUsd ? tasaBCV : 1.0);
+
+      final ini = _toDouble(item['saldoInicial'] ?? item['inicial']);
+      final ent = _toDouble(item['entradas'] ?? item['ingresos']);
+      final sal = _toDouble(item['salidas'] ?? item['egresos']);
+      final fin = item.containsKey('saldoFinal')
+          ? _toDouble(item['saldoFinal'])
+          : (ini + ent - sal);
+
+      final diff = fin - ini;
+      final entEfectiva = (ent == 0 && sal == 0 && diff > 0.009) ? diff : ent;
+      sumaEntradasCuentasBs += entEfectiva * factor;
+    }
+
+    final totalEntradasBs = rawEntradasBs > 0
+        ? rawEntradasBs
+        : (sumaEntradasCuentasBs > 0 ? sumaEntradasCuentasBs : totalVentasBs);
     final flujoNetoBs = totalEntradasBs - totalSalidasBs;
-    final cuentas = List.from(_dataDiarioCta?['cuentas'] ?? []);
 
     return Padding(
       padding: const EdgeInsets.all(14),
@@ -701,18 +825,19 @@ class _ModalReportesState extends State<ModalReportes>
         children: [
           Row(
             children: [
-              _buildBotonFecha(_fechaDiarioCta, () async {
-                final f = await _seleccionarFecha(_fechaDiarioCta);
+              _buildBotonFecha(_fechaDiario, () async {
+                final f = await _seleccionarFecha(_fechaDiario);
                 if (f is DateTime) {
-                  setState(() => _fechaDiarioCta = f);
-                  _cargarDiarioPorCuenta();
+                  setState(() => _fechaDiario = f);
+                  _cargarCierreYArqueoDiario();
                 }
               }),
               const SizedBox(width: 8),
               SizedBox(
                 height: 30,
                 child: ElevatedButton.icon(
-                  onPressed: _cargandoDiarioCta ? null : _cargarDiarioPorCuenta,
+                  onPressed:
+                      _cargandoDiario ? null : _cargarCierreYArqueoDiario,
                   icon: const Icon(Icons.refresh, size: 14),
                   label:
                       const Text("Actualizar", style: TextStyle(fontSize: 11)),
@@ -737,12 +862,12 @@ class _ModalReportesState extends State<ModalReportes>
             ],
           ),
           const SizedBox(height: 10),
-          if (_cargandoDiarioCta)
+          if (_cargandoDiario)
             const Expanded(child: Center(child: CircularProgressIndicator()))
-          else if (_errorDiarioCta != null)
+          else if (_errorDiario != null)
             Expanded(
               child: Center(
-                child: Text(_errorDiarioCta!,
+                child: Text(_errorDiario!,
                     style: const TextStyle(color: Colors.red, fontSize: 12)),
               ),
             )
@@ -873,7 +998,7 @@ class _ModalReportesState extends State<ModalReportes>
                               separatorBuilder: (_, __) => Divider(
                                   height: 1, color: Colors.grey.shade200),
                               itemBuilder: (context, idx) {
-                                final cta = Map.from(cuentas[idx]);
+                                final cta = Map.from(cuentas[idx] as Map);
                                 final idCta =
                                     (cta['id'] ?? cta['cuentaId'] ?? '')
                                         .toString();
@@ -899,28 +1024,32 @@ class _ModalReportesState extends State<ModalReportes>
                                     cta['saldoInicial'] ??
                                         cta['inicial'] ??
                                         cta['saldoAnterior']);
-                                final entradas = _toDouble(cta['entradas'] ??
+                                final entradasRaw = _toDouble(cta['entradas'] ??
                                     cta['ingresos'] ??
                                     cta['totalEntradas']);
-                                final salidas = _toDouble(cta['salidas'] ??
+                                final salidasRaw = _toDouble(cta['salidas'] ??
                                     cta['egresos'] ??
                                     cta['totalSalidas']);
-                                final neto = cta.containsKey('neto')
-                                    ? _toDouble(cta['neto'])
-                                    : (cta.containsKey('variacion')
-                                        ? _toDouble(cta['variacion'])
-                                        : (entradas - salidas));
                                 final saldoFin = cta.containsKey('saldoFinal')
                                     ? _toDouble(cta['saldoFinal'])
                                     : (cta.containsKey('saldo')
                                         ? _toDouble(cta['saldo'])
-                                        : (saldoIni + entradas - salidas));
+                                        : (saldoIni +
+                                            entradasRaw -
+                                            salidasRaw));
 
-                                final cantMovs = cta['movimientos'] is List
-                                    ? (cta['movimientos'] as List).length
-                                    : (_toDouble(cta['cantidad'] ??
-                                            cta['operaciones']))
-                                        .toInt();
+                                final diffSaldo = saldoFin - saldoIni;
+                                final entradas = (entradasRaw == 0 &&
+                                        salidasRaw == 0 &&
+                                        diffSaldo > 0.009)
+                                    ? diffSaldo
+                                    : entradasRaw;
+                                final salidas = (entradasRaw == 0 &&
+                                        salidasRaw == 0 &&
+                                        diffSaldo < -0.009)
+                                    ? diffSaldo.abs()
+                                    : salidasRaw;
+                                final neto = entradas - salidas;
 
                                 String fmtPri(double v,
                                     {bool conSigno = false}) {
@@ -938,8 +1067,7 @@ class _ModalReportesState extends State<ModalReportes>
                                   return "\$ ${_fmt.format(tasaBCV > 0 ? v / tasaBCV : 0)}";
                                 }
 
-                                final fechaApi =
-                                    _fmtApi.format(_fechaDiarioCta);
+                                final fechaApi = _fmtApi.format(_fechaDiario);
 
                                 return InkWell(
                                   onTap: () => _abrirSubModalMovimientos(
@@ -956,47 +1084,12 @@ class _ModalReportesState extends State<ModalReportes>
                                       children: [
                                         Expanded(
                                           flex: 3,
-                                          child: Row(
-                                            children: [
-                                              Flexible(
-                                                child: Text(
-                                                  nombre,
-                                                  style: const TextStyle(
-                                                      fontSize: 11,
-                                                      fontWeight:
-                                                          FontWeight.bold),
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                ),
-                                              ),
-                                              if (cantMovs > 0) ...[
-                                                const SizedBox(width: 5),
-                                                Container(
-                                                  padding: const EdgeInsets
-                                                      .symmetric(
-                                                      horizontal: 5,
-                                                      vertical: 1),
-                                                  decoration: BoxDecoration(
-                                                    color: Colors.grey.shade100,
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                            3),
-                                                    border: Border.all(
-                                                        color: Colors
-                                                            .grey.shade300),
-                                                  ),
-                                                  child: Text(
-                                                    "$cantMovs",
-                                                    style: TextStyle(
-                                                        fontSize: 9,
-                                                        fontWeight:
-                                                            FontWeight.w600,
-                                                        color: Colors
-                                                            .grey.shade700),
-                                                  ),
-                                                ),
-                                              ],
-                                            ],
+                                          child: Text(
+                                            nombre,
+                                            style: const TextStyle(
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.bold),
+                                            overflow: TextOverflow.ellipsis,
                                           ),
                                         ),
                                         Expanded(
@@ -1083,24 +1176,474 @@ class _ModalReportesState extends State<ModalReportes>
   }
 
   // ==========================================================================
-  // PESTAÑA 3: ESTADO FINANCIERO (TABLA COMPACTA CON REFERENCIAL EN $)
+  // PESTAÑA 2: MOVIMIENTOS Y BÚSQUEDA INTELIGENTE
   // ==========================================================================
 
-  Widget _buildTabEstadoFinanciero() {
-    final tasasMap = Map.from(_dataEF?['tasas'] ?? {});
+  Widget _buildTabMovimientosYBusqueda() {
+    final rawQuery = _normalizarTexto(_busquedaMovCtrl.text.trim());
+    final tokens =
+        rawQuery.split(RegExp(r'\s+')).where((t) => t.isNotEmpty).toList();
+
+    final filtrados = _movimientosPeriodo.where((item) {
+      if (item is! Map) return false;
+      final dir = _direccionMovimiento(item);
+      if (_filtroDireccionMov == 'INGRESO' && dir != 'INGRESO') return false;
+      if (_filtroDireccionMov == 'EGRESO' && dir != 'EGRESO') return false;
+      if (_filtroDireccionMov == 'TRANSFERENCIA' && dir != 'TRANSFERENCIA') {
+        return false;
+      }
+
+      if (tokens.isNotEmpty) {
+        final textoBuscable = _normalizarTexto([
+          _limpiarConcepto(item['concepto']),
+          (item['categoria'] ?? '').toString(),
+          (item['tipo'] ?? '').toString(),
+          (item['origen'] ?? '').toString(),
+          (item['destino'] ?? '').toString(),
+          (item['cuenta'] ?? '').toString(),
+          (item['fecha'] ?? '').toString(),
+        ].join(' '));
+
+        for (final token in tokens) {
+          if (!textoBuscable.contains(token)) return false;
+        }
+      }
+      return true;
+    }).toList();
+
+    double sumaIngresosBs = 0.0;
+    double sumaIngresosUsd = 0.0;
+    double sumaEgresosBs = 0.0;
+    double sumaEgresosUsd = 0.0;
+
+    for (final item in filtrados) {
+      final m = item as Map;
+      final dir = _direccionMovimiento(m);
+      final montoAbs = _montoBsMovimiento(m);
+      final equivUsd = _montoUsdMovimiento(m);
+
+      if (dir == 'INGRESO') {
+        sumaIngresosBs += montoAbs;
+        sumaIngresosUsd += equivUsd;
+      } else if (dir == 'EGRESO') {
+        sumaEgresosBs += montoAbs;
+        sumaEgresosUsd += equivUsd;
+      }
+    }
+
+    final balanceNetoBs = sumaIngresosBs - sumaEgresosBs;
+    final balanceNetoUsd = sumaIngresosUsd - sumaEgresosUsd;
+
+    return Padding(
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Text("Desde:",
+                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+              const SizedBox(width: 5),
+              _buildBotonFecha(_fechaDesdeMov, () async {
+                final f = await _seleccionarFecha(_fechaDesdeMov);
+                if (f is DateTime) setState(() => _fechaDesdeMov = f);
+              }),
+              const SizedBox(width: 6),
+              const Text("Hasta:",
+                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+              const SizedBox(width: 5),
+              _buildBotonFecha(_fechaHastaMov, () async {
+                final f = await _seleccionarFecha(_fechaHastaMov);
+                if (f is DateTime) setState(() => _fechaHastaMov = f);
+              }),
+              const SizedBox(width: 8),
+              Expanded(
+                child: SizedBox(
+                  height: 30,
+                  child: TextField(
+                    controller: _busquedaMovCtrl,
+                    onChanged: (_) => setState(() {}),
+                    style: const TextStyle(fontSize: 11.5),
+                    decoration: InputDecoration(
+                      hintText:
+                          "Buscar: ej. marcos, caja de carton, proveedor, nomina, BBVA...",
+                      prefixIcon: const Icon(Icons.search, size: 16),
+                      suffixIcon: _busquedaMovCtrl.text.isNotEmpty
+                          ? IconButton(
+                              icon: const Icon(Icons.clear, size: 14),
+                              onPressed: () {
+                                _busquedaMovCtrl.clear();
+                                setState(() {});
+                              },
+                            )
+                          : null,
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                      border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(5)),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              _buildChipDireccion('TODOS', 'Todos'),
+              const SizedBox(width: 4),
+              _buildChipDireccion('INGRESO', 'Ingresos'),
+              const SizedBox(width: 4),
+              _buildChipDireccion('EGRESO', 'Egresos'),
+              const SizedBox(width: 4),
+              _buildChipDireccion('TRANSFERENCIA', 'Cambios'),
+              const SizedBox(width: 8),
+              SizedBox(
+                height: 30,
+                child: ElevatedButton.icon(
+                  onPressed: _cargandoMov ? null : _cargarMovimientosBusqueda,
+                  icon: const Icon(Icons.refresh, size: 14),
+                  label:
+                      const Text("Consultar", style: TextStyle(fontSize: 11)),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: _azulHeader,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(5)),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          if (_cargandoMov)
+            const Expanded(child: Center(child: CircularProgressIndicator()))
+          else if (_errorMov != null)
+            Expanded(
+              child: Center(
+                child: Text(_errorMov!,
+                    style: const TextStyle(color: Colors.red, fontSize: 12)),
+              ),
+            )
+          else ...[
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: Colors.grey.shade50,
+                borderRadius: BorderRadius.circular(5),
+                border: Border.all(color: Colors.grey.shade300),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: _buildMetricaPlano(
+                      "Ingresos Filtrados",
+                      "+${_fmt.format(sumaIngresosBs)} Bs",
+                      "≈ \$ ${_fmt.format(sumaIngresosUsd)}",
+                      Colors.green.shade700,
+                    ),
+                  ),
+                  Container(width: 1, height: 30, color: Colors.grey.shade300),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _buildMetricaPlano(
+                      "Egresos Filtrados",
+                      "-${_fmt.format(sumaEgresosBs)} Bs",
+                      "≈ \$ ${_fmt.format(sumaEgresosUsd)}",
+                      Colors.red.shade700,
+                    ),
+                  ),
+                  Container(width: 1, height: 30, color: Colors.grey.shade300),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _buildMetricaPlano(
+                      "Balance Neto Filtrado",
+                      "${balanceNetoBs >= 0 ? '+' : ''}${_fmt.format(balanceNetoBs)} Bs",
+                      "≈ \$ ${_fmt.format(balanceNetoUsd)}",
+                      balanceNetoBs >= 0 ? _azulHeader : Colors.red.shade800,
+                    ),
+                  ),
+                  Container(width: 1, height: 30, color: Colors.grey.shade300),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _buildMetricaPlano(
+                      "Coincidencias",
+                      "${filtrados.length} registros",
+                      "De ${_movimientosPeriodo.length} en el rango",
+                      Colors.black87,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 10),
+            Expanded(
+              child: filtrados.isEmpty
+                  ? Center(
+                      child: Text(
+                        "No se encontraron movimientos con ese criterio en el rango seleccionado.",
+                        style: TextStyle(
+                            fontSize: 12, color: Colors.grey.shade600),
+                      ),
+                    )
+                  : Container(
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(5),
+                        border: Border.all(color: Colors.grey.shade300),
+                      ),
+                      child: Column(
+                        children: [
+                          Container(
+                            height: 30,
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                            decoration: BoxDecoration(
+                              color: Colors.grey.shade100,
+                              borderRadius: const BorderRadius.vertical(
+                                  top: Radius.circular(5)),
+                              border: Border(
+                                  bottom:
+                                      BorderSide(color: Colors.grey.shade300)),
+                            ),
+                            child: Row(
+                              children: [
+                                SizedBox(
+                                  width: 82,
+                                  child: Text("FECHA",
+                                      style: _estiloHeaderTabla()),
+                                ),
+                                Expanded(
+                                  flex: 5,
+                                  child: Text("CONCEPTO / RUBRO",
+                                      style: _estiloHeaderTabla()),
+                                ),
+                                Expanded(
+                                  flex: 2,
+                                  child: Text("ORIGEN / DESTINO",
+                                      style: _estiloHeaderTabla()),
+                                ),
+                                Expanded(
+                                  flex: 2,
+                                  child: Text("MONTO (BS / \$)",
+                                      textAlign: TextAlign.right,
+                                      style: _estiloHeaderTabla()),
+                                ),
+                                const SizedBox(width: 78),
+                              ],
+                            ),
+                          ),
+                          Expanded(
+                            child: ListView.separated(
+                              itemCount: filtrados.length,
+                              separatorBuilder: (_, __) => Divider(
+                                  height: 1, color: Colors.grey.shade200),
+                              itemBuilder: (context, idx) {
+                                final m = filtrados[idx] as Map;
+                                final dir = _direccionMovimiento(m);
+                                final esIng = dir == 'INGRESO';
+                                final esTransf = dir == 'TRANSFERENCIA';
+                                final fecha = (m['fecha'] ?? '').toString();
+                                final rubro = _clasificarRubro(m);
+                                final concepto =
+                                    _limpiarConcepto(m['concepto']);
+                                final origen = (m['origen'] ?? '').toString();
+                                final destino = (m['destino'] ?? '').toString();
+                                final cuentaTxt = esTransf &&
+                                        origen.isNotEmpty &&
+                                        destino.isNotEmpty
+                                    ? "$origen → $destino"
+                                    : (esIng
+                                        ? (destino.isNotEmpty
+                                            ? destino
+                                            : origen)
+                                        : (origen.isNotEmpty
+                                            ? origen
+                                            : destino));
+
+                                final idTx = (m['idTx'] ?? '').toString();
+                                final tipoUp =
+                                    (m['tipo'] ?? '').toString().toUpperCase();
+                                final esNomina = tipoUp.contains('NOMINA') ||
+                                    tipoUp.contains('LIQUIDACION');
+
+                                final montoAbs = _montoBsMovimiento(m);
+                                final equivUsd = _montoUsdMovimiento(m);
+                                final monedaOrig = (m['moneda'] ?? '')
+                                    .toString()
+                                    .toUpperCase();
+                                final sufijoDiv =
+                                    monedaOrig == 'USDT' ? 'USDT' : '\$';
+
+                                final prefijoMonto =
+                                    esTransf ? '↔ ' : (esIng ? '+' : '-');
+                                final colorMonto = esTransf
+                                    ? Colors.blueGrey.shade700
+                                    : (esIng
+                                        ? Colors.green.shade700
+                                        : Colors.red.shade700);
+
+                                return Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 10, vertical: 6),
+                                  child: Row(
+                                    children: [
+                                      SizedBox(
+                                        width: 82,
+                                        child: Text(
+                                          fecha,
+                                          style: TextStyle(
+                                              fontSize: 10.5,
+                                              fontWeight: FontWeight.w600,
+                                              color: Colors.grey.shade700),
+                                        ),
+                                      ),
+                                      Expanded(
+                                        flex: 5,
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              concepto.isNotEmpty
+                                                  ? concepto
+                                                  : (m['categoria'] ??
+                                                          m['tipo'] ??
+                                                          '')
+                                                      .toString(),
+                                              style: const TextStyle(
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.bold),
+                                              maxLines: 2,
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                            const SizedBox(height: 1),
+                                            Text(
+                                              rubro,
+                                              style: TextStyle(
+                                                fontSize: 9.5,
+                                                fontWeight: FontWeight.w600,
+                                                color: colorMonto,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      Expanded(
+                                        flex: 2,
+                                        child: Text(
+                                          cuentaTxt,
+                                          style: TextStyle(
+                                              fontSize: 10.5,
+                                              color: Colors.grey.shade800),
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                      Expanded(
+                                        flex: 2,
+                                        child: _buildCeldaDual(
+                                          "$prefijoMonto${_fmt.format(montoAbs)} Bs",
+                                          "≈ $sufijoDiv ${_fmt.format(equivUsd)}",
+                                          colorBs: colorMonto,
+                                          negrita: true,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      SizedBox(
+                                        width: 70,
+                                        height: 26,
+                                        child: esNomina
+                                            ? OutlinedButton.icon(
+                                                onPressed: () =>
+                                                    _abrirSubModalRecibo(
+                                                        idTx: idTx,
+                                                        fallback: m),
+                                                icon: const Icon(
+                                                    Icons.receipt_outlined,
+                                                    size: 12),
+                                                label: const Text("Recibo",
+                                                    style: TextStyle(
+                                                        fontSize: 10)),
+                                                style: OutlinedButton.styleFrom(
+                                                  foregroundColor: _azulHeader,
+                                                  side: BorderSide(
+                                                      color:
+                                                          Colors.blue.shade200),
+                                                  padding: const EdgeInsets
+                                                      .symmetric(horizontal: 5),
+                                                ),
+                                              )
+                                            : const SizedBox.shrink(),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildChipDireccion(String valor, String etiqueta) {
+    final activo = _filtroDireccionMov == valor;
+    return InkWell(
+      onTap: () => setState(() => _filtroDireccionMov = valor),
+      borderRadius: BorderRadius.circular(5),
+      child: Container(
+        height: 30,
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: activo ? _azulHeader : Colors.grey.shade100,
+          borderRadius: BorderRadius.circular(5),
+          border:
+              Border.all(color: activo ? _azulHeader : Colors.grey.shade300),
+        ),
+        child: Text(
+          etiqueta,
+          style: TextStyle(
+            fontSize: 10,
+            fontWeight: FontWeight.bold,
+            color: activo ? Colors.white : Colors.black87,
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ==========================================================================
+  // PESTAÑA 3: BALANCE MACRO (CONSOLIDADO INTELIGENTE POR RANGO)
+  // ==========================================================================
+
+  Widget _buildTabBalanceMacro() {
+    final diasRango =
+        _fechaHastaMacro.difference(_fechaDesdeMacro).inDays.abs() + 1;
+
+    final tasasMap = Map.from(_dataMacroEF?['tasas'] ?? {});
     final tasaIni = _toDouble(tasasMap['inicial']) > 0
         ? _toDouble(tasasMap['inicial'])
-        : widget.tasaUSD;
+        : _w.tasaUSD;
     final tasaFin = _toDouble(tasasMap['final']) > 0
         ? _toDouble(tasasMap['final'])
-        : widget.tasaUSD;
+        : _w.tasaUSD;
 
-    final globalMap = Map.from(_dataEF?['resumenGlobal'] ?? {});
+    final globalMap = Map.from(_dataMacroEF?['resumenGlobal'] ?? {});
     final ingGlobal = _toDouble(globalMap['ingresosBs']);
     final egrGlobal = _toDouble(globalMap['egresosBs']);
-    final comGlobal = _toDouble(globalMap['comisionesBs']);
+    final flujoMacroBs = ingGlobal - egrGlobal;
     final devGlobalUsd = _toDouble(globalMap['devaluacionUsd']);
-    final cuentas = List.from(_dataEF?['cuentas'] ?? []);
+    final cuentas = List.from(_dataMacroEF?['cuentas'] ?? []);
+
+    final Map totalesRubroBs = {};
+    for (final item in _movimientosMacro) {
+      if (item is! Map) continue;
+      final rubro = _clasificarRubro(item);
+      final montoAbs = _montoBsMovimiento(item);
+      totalesRubroBs[rubro] = _toDouble(totalesRubroBs[rubro]) + montoAbs;
+    }
 
     return Padding(
       padding: const EdgeInsets.all(14),
@@ -1112,23 +1655,23 @@ class _ModalReportesState extends State<ModalReportes>
               const Text("Desde:",
                   style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
               const SizedBox(width: 6),
-              _buildBotonFecha(_fechaDesdeEF, () async {
-                final f = await _seleccionarFecha(_fechaDesdeEF);
-                if (f is DateTime) setState(() => _fechaDesdeEF = f);
+              _buildBotonFecha(_fechaDesdeMacro, () async {
+                final f = await _seleccionarFecha(_fechaDesdeMacro);
+                if (f is DateTime) setState(() => _fechaDesdeMacro = f);
               }),
               const SizedBox(width: 8),
               const Text("Hasta:",
                   style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
               const SizedBox(width: 6),
-              _buildBotonFecha(_fechaHastaEF, () async {
-                final f = await _seleccionarFecha(_fechaHastaEF);
-                if (f is DateTime) setState(() => _fechaHastaEF = f);
+              _buildBotonFecha(_fechaHastaMacro, () async {
+                final f = await _seleccionarFecha(_fechaHastaMacro);
+                if (f is DateTime) setState(() => _fechaHastaMacro = f);
               }),
               const SizedBox(width: 8),
               SizedBox(
                 height: 30,
                 child: ElevatedButton.icon(
-                  onPressed: _cargandoEF ? null : _cargarEstadoFinanciero,
+                  onPressed: _cargandoMacro ? null : _cargarBalanceMacro,
                   icon: const Icon(Icons.search, size: 14),
                   label:
                       const Text("Consultar", style: TextStyle(fontSize: 11)),
@@ -1144,7 +1687,7 @@ class _ModalReportesState extends State<ModalReportes>
               ),
               const Spacer(),
               Text(
-                "BCV Inicio: ${tasaIni.toStringAsFixed(2)}  |  Cierre: ${tasaFin.toStringAsFixed(2)}",
+                "Corte: $diasRango ${diasRango == 1 ? 'día' : 'días'}  |  BCV Inicio: ${tasaIni.toStringAsFixed(2)}  |  Cierre: ${tasaFin.toStringAsFixed(2)}",
                 style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.bold,
@@ -1153,12 +1696,12 @@ class _ModalReportesState extends State<ModalReportes>
             ],
           ),
           const SizedBox(height: 10),
-          if (_cargandoEF)
+          if (_cargandoMacro)
             const Expanded(child: Center(child: CircularProgressIndicator()))
-          else if (_errorEF != null)
+          else if (_errorMacro != null)
             Expanded(
               child: Center(
-                child: Text(_errorEF!,
+                child: Text(_errorMacro!,
                     style: const TextStyle(color: Colors.red, fontSize: 12)),
               ),
             )
@@ -1175,7 +1718,7 @@ class _ModalReportesState extends State<ModalReportes>
                   Expanded(
                     child: _buildMetricaPlano(
                       "Ingresos del Período",
-                      "${_fmt.format(ingGlobal)} Bs",
+                      "+${_fmt.format(ingGlobal)} Bs",
                       "≈ \$ ${_fmt.format(tasaFin > 0 ? ingGlobal / tasaFin : 0)}",
                       Colors.green.shade700,
                     ),
@@ -1185,7 +1728,7 @@ class _ModalReportesState extends State<ModalReportes>
                   Expanded(
                     child: _buildMetricaPlano(
                       "Egresos del Período",
-                      "${_fmt.format(egrGlobal)} Bs",
+                      "-${_fmt.format(egrGlobal)} Bs",
                       "≈ \$ ${_fmt.format(tasaFin > 0 ? egrGlobal / tasaFin : 0)}",
                       Colors.red.shade700,
                     ),
@@ -1194,10 +1737,10 @@ class _ModalReportesState extends State<ModalReportes>
                   const SizedBox(width: 10),
                   Expanded(
                     child: _buildMetricaPlano(
-                      "Comisiones Bancarias",
-                      "${_fmt.format(comGlobal)} Bs",
-                      "≈ \$ ${_fmt.format(tasaFin > 0 ? comGlobal / tasaFin : 0)}",
-                      Colors.orange.shade800,
+                      "Flujo Neto Macro",
+                      "${flujoMacroBs >= 0 ? '+' : ''}${_fmt.format(flujoMacroBs)} Bs",
+                      "≈ \$ ${_fmt.format(tasaFin > 0 ? flujoMacroBs / tasaFin : 0)}",
+                      flujoMacroBs >= 0 ? _azulHeader : Colors.red.shade800,
                     ),
                   ),
                   Container(width: 1, height: 30, color: Colors.grey.shade300),
@@ -1207,7 +1750,7 @@ class _ModalReportesState extends State<ModalReportes>
                       "Efecto Cambiario (BCV)",
                       "${devGlobalUsd >= 0 ? '+' : ''}\$ ${_fmt.format(devGlobalUsd)}",
                       devGlobalUsd < 0
-                          ? "Pérdida por devaluación"
+                          ? "Impacto por devaluación"
                           : "Variación neta en divisas",
                       devGlobalUsd < 0
                           ? Colors.red.shade800
@@ -1217,7 +1760,62 @@ class _ModalReportesState extends State<ModalReportes>
                 ],
               ),
             ),
-            const SizedBox(height: 10),
+            if (totalesRubroBs.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: totalesRubroBs.entries.map((entry) {
+                    final rubroNombre = entry.key.toString();
+                    final montoBs = _toDouble(entry.value);
+                    final montoUsd = tasaFin > 0 ? montoBs / tasaFin : 0.0;
+                    final esVenta = rubroNombre.contains('Venta') ||
+                        rubroNombre.contains('Ingreso') ||
+                        rubroNombre.contains('Intereses');
+                    return Container(
+                      margin: const EdgeInsets.only(right: 8),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 5),
+                      decoration: BoxDecoration(
+                        color: esVenta
+                            ? Colors.green.shade50
+                            : Colors.blueGrey.shade50,
+                        borderRadius: BorderRadius.circular(5),
+                        border: Border.all(
+                          color: esVenta
+                              ? Colors.green.shade200
+                              : Colors.blueGrey.shade200,
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            rubroNombre,
+                            style: TextStyle(
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.grey.shade800,
+                            ),
+                          ),
+                          Text(
+                            "${_fmt.format(montoBs)} Bs  (\$ ${_fmt.format(montoUsd)})",
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.bold,
+                              color: esVenta
+                                  ? Colors.green.shade800
+                                  : Colors.black87,
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
+            ],
+            const SizedBox(height: 8),
             Expanded(
               child: cuentas.isEmpty
                   ? Center(
@@ -1261,13 +1859,13 @@ class _ModalReportesState extends State<ModalReportes>
                                 ),
                                 Expanded(
                                   flex: 3,
-                                  child: Text("INGRESOS (BS / \$)",
+                                  child: Text("ENTRADAS (BS / \$)",
                                       textAlign: TextAlign.right,
                                       style: _estiloHeaderTabla()),
                                 ),
                                 Expanded(
                                   flex: 3,
-                                  child: Text("EGRESOS (BS / \$)",
+                                  child: Text("SALIDAS (BS / \$)",
                                       textAlign: TextAlign.right,
                                       style: _estiloHeaderTabla()),
                                 ),
@@ -1293,7 +1891,7 @@ class _ModalReportesState extends State<ModalReportes>
                               separatorBuilder: (_, __) => Divider(
                                   height: 1, color: Colors.grey.shade200),
                               itemBuilder: (context, idx) {
-                                final cta = Map.from(cuentas[idx]);
+                                final cta = Map.from(cuentas[idx] as Map);
                                 final idCta = (cta['id'] ?? '').toString();
                                 final nombre =
                                     (cta['nombre'] ?? 'Cuenta').toString();
@@ -1310,8 +1908,10 @@ class _ModalReportesState extends State<ModalReportes>
                                   onTap: () => _abrirSubModalMovimientos(
                                     cuentaId: idCta.isNotEmpty ? idCta : nombre,
                                     nombreCuenta: nombre,
-                                    fechaDesde: _fmtApi.format(_fechaDesdeEF),
-                                    fechaHasta: _fmtApi.format(_fechaHastaEF),
+                                    fechaDesde:
+                                        _fmtApi.format(_fechaDesdeMacro),
+                                    fechaHasta:
+                                        _fmtApi.format(_fechaHastaMacro),
                                     tasaRef: tasaFin,
                                   ),
                                   child: Padding(
@@ -1321,28 +1921,12 @@ class _ModalReportesState extends State<ModalReportes>
                                       children: [
                                         Expanded(
                                           flex: 3,
-                                          child: Row(
-                                            children: [
-                                              Flexible(
-                                                child: Text(
-                                                  nombre,
-                                                  style: const TextStyle(
-                                                      fontSize: 11,
-                                                      fontWeight:
-                                                          FontWeight.bold),
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                ),
-                                              ),
-                                              const SizedBox(width: 4),
-                                              Text(
-                                                idCta,
-                                                style: TextStyle(
-                                                    fontSize: 9,
-                                                    color:
-                                                        Colors.grey.shade500),
-                                              ),
-                                            ],
+                                          child: Text(
+                                            nombre,
+                                            style: const TextStyle(
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.bold),
+                                            overflow: TextOverflow.ellipsis,
                                           ),
                                         ),
                                         Expanded(
@@ -1429,372 +2013,7 @@ class _ModalReportesState extends State<ModalReportes>
   }
 
   // ==========================================================================
-  // PESTAÑA 4: NÓMINA (TABLA COMPACTA CON REFERENCIAL EN $)
-  // ==========================================================================
-
-  Widget _buildTabNomina() {
-    final query = _busquedaNomCtrl.text.trim().toUpperCase();
-    final filtrados = _pagosNomina.where((item) {
-      final m = Map.from(item);
-      final tipo = (m['tipo'] ?? '').toString().toUpperCase();
-      final concepto = _limpiarConcepto(m['concepto']).toUpperCase();
-      if (_filtroTipoNom == 'NOMINA' && tipo.contains('LIQUIDACION')) {
-        return false;
-      }
-      if (_filtroTipoNom == 'LIQUIDACION' && !tipo.contains('LIQUIDACION')) {
-        return false;
-      }
-      if (query.isNotEmpty && !concepto.contains(query)) return false;
-      return true;
-    }).toList();
-
-    double totalPagadoBs = 0;
-    double totalPagadoUsd = 0;
-    for (final item in filtrados) {
-      final m = Map.from(item);
-      final netoBs = _toDouble(m['montoNeto']) > 0
-          ? _toDouble(m['montoNeto'])
-          : _toDouble(m['monto']);
-      final tasa = _toDouble(m['tasaUsd']) > 0
-          ? _toDouble(m['tasaUsd'])
-          : widget.tasaUSD;
-      totalPagadoBs += netoBs;
-      if (tasa > 0) totalPagadoUsd += netoBs / tasa;
-    }
-
-    return Padding(
-      padding: const EdgeInsets.all(14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              _buildBotonFecha(_fechaDesdeNom, () async {
-                final f = await _seleccionarFecha(_fechaDesdeNom);
-                if (f is DateTime) setState(() => _fechaDesdeNom = f);
-              }),
-              const SizedBox(width: 6),
-              _buildBotonFecha(_fechaHastaNom, () async {
-                final f = await _seleccionarFecha(_fechaHastaNom);
-                if (f is DateTime) setState(() => _fechaHastaNom = f);
-              }),
-              const SizedBox(width: 8),
-              SizedBox(
-                width: 210,
-                height: 30,
-                child: TextField(
-                  controller: _busquedaNomCtrl,
-                  onChanged: (_) => setState(() {}),
-                  style: const TextStyle(fontSize: 11),
-                  decoration: InputDecoration(
-                    hintText: "Buscar trabajador o cédula...",
-                    prefixIcon: const Icon(Icons.search, size: 15),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-                    border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(5)),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              _buildChipFiltroNom('TODOS', 'Todos'),
-              const SizedBox(width: 4),
-              _buildChipFiltroNom('NOMINA', 'Semanales'),
-              const SizedBox(width: 4),
-              _buildChipFiltroNom('LIQUIDACION', 'Liquidaciones'),
-              const Spacer(),
-              SizedBox(
-                height: 30,
-                child: ElevatedButton.icon(
-                  onPressed: _cargandoNom ? null : _cargarNomina,
-                  icon: const Icon(Icons.refresh, size: 14),
-                  label:
-                      const Text("Consultar", style: TextStyle(fontSize: 11)),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: _azulHeader,
-                    foregroundColor: Colors.white,
-                    elevation: 0,
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(5)),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          if (_cargandoNom)
-            const Expanded(child: Center(child: CircularProgressIndicator()))
-          else if (_errorNom != null)
-            Expanded(
-              child: Center(
-                child: Text(_errorNom!,
-                    style: const TextStyle(color: Colors.red, fontSize: 12)),
-              ),
-            )
-          else ...[
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              decoration: BoxDecoration(
-                color: Colors.grey.shade50,
-                borderRadius: BorderRadius.circular(5),
-                border: Border.all(color: Colors.grey.shade300),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: _buildMetricaPlano(
-                      "Total Desembolsado en Nómina",
-                      "${_fmt.format(totalPagadoBs)} Bs",
-                      "Período seleccionado",
-                      _azulHeader,
-                    ),
-                  ),
-                  Container(width: 1, height: 30, color: Colors.grey.shade300),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: _buildMetricaPlano(
-                      "Equivalente Referencial (BCV)",
-                      "\$ ${_fmt.format(totalPagadoUsd)}",
-                      "Calculado a tasa de cada pago",
-                      Colors.green.shade700,
-                    ),
-                  ),
-                  Container(width: 1, height: 30, color: Colors.grey.shade300),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: _buildMetricaPlano(
-                      "Registros de Pago",
-                      "${filtrados.length}",
-                      "Pagos y liquidaciones",
-                      Colors.black87,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 10),
-            Expanded(
-              child: filtrados.isEmpty
-                  ? Center(
-                      child: Text(
-                        "No se encontraron pagos de nómina en este rango.",
-                        style: TextStyle(
-                            fontSize: 12, color: Colors.grey.shade600),
-                      ),
-                    )
-                  : Container(
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(5),
-                        border: Border.all(color: Colors.grey.shade300),
-                      ),
-                      child: Column(
-                        children: [
-                          Container(
-                            height: 30,
-                            padding: const EdgeInsets.symmetric(horizontal: 10),
-                            decoration: BoxDecoration(
-                              color: Colors.grey.shade100,
-                              borderRadius: const BorderRadius.vertical(
-                                  top: Radius.circular(5)),
-                              border: Border(
-                                  bottom:
-                                      BorderSide(color: Colors.grey.shade300)),
-                            ),
-                            child: Row(
-                              children: [
-                                SizedBox(
-                                  width: 82,
-                                  child:
-                                      Text("TIPO", style: _estiloHeaderTabla()),
-                                ),
-                                Expanded(
-                                  flex: 4,
-                                  child: Text("TRABAJADOR / CONCEPTO",
-                                      style: _estiloHeaderTabla()),
-                                ),
-                                Expanded(
-                                  flex: 2,
-                                  child: Text("FECHA / CUENTA",
-                                      style: _estiloHeaderTabla()),
-                                ),
-                                Expanded(
-                                  flex: 2,
-                                  child: Text("PAGADO (BS / \$)",
-                                      textAlign: TextAlign.right,
-                                      style: _estiloHeaderTabla()),
-                                ),
-                                const SizedBox(width: 84),
-                              ],
-                            ),
-                          ),
-                          Expanded(
-                            child: ListView.separated(
-                              itemCount: filtrados.length,
-                              separatorBuilder: (_, __) => Divider(
-                                  height: 1, color: Colors.grey.shade200),
-                              itemBuilder: (context, idx) {
-                                final m = Map.from(filtrados[idx]);
-                                final idTx = (m['idTx'] ?? '').toString();
-                                final fecha = (m['fecha'] ?? '').toString();
-                                final tipo =
-                                    (m['tipo'] ?? '').toString().toUpperCase();
-                                final esLiq = tipo.contains('LIQUIDACION');
-                                final concepto = _limpiarConcepto(m['concepto'])
-                                    .split('|')
-                                    .first
-                                    .trim();
-                                final cuenta = (m['origen'] ?? '').toString();
-                                final netoBs = _toDouble(m['montoNeto']) > 0
-                                    ? _toDouble(m['montoNeto'])
-                                    : _toDouble(m['monto']);
-                                final tasa = _toDouble(m['tasaUsd']) > 0
-                                    ? _toDouble(m['tasaUsd'])
-                                    : widget.tasaUSD;
-                                final equivUsd = tasa > 0 ? netoBs / tasa : 0.0;
-
-                                return Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 10, vertical: 6),
-                                  child: Row(
-                                    children: [
-                                      SizedBox(
-                                        width: 82,
-                                        child: Container(
-                                          padding: const EdgeInsets.symmetric(
-                                              horizontal: 6, vertical: 2),
-                                          decoration: BoxDecoration(
-                                            color: esLiq
-                                                ? Colors.orange.shade50
-                                                : Colors.blue.shade50,
-                                            borderRadius:
-                                                BorderRadius.circular(4),
-                                            border: Border.all(
-                                              color: esLiq
-                                                  ? Colors.orange.shade300
-                                                  : Colors.blue.shade200,
-                                            ),
-                                          ),
-                                          child: Text(
-                                            esLiq ? "LIQUIDACIÓN" : "NÓMINA",
-                                            textAlign: TextAlign.center,
-                                            style: TextStyle(
-                                              fontSize: 9,
-                                              fontWeight: FontWeight.bold,
-                                              color: esLiq
-                                                  ? Colors.orange.shade900
-                                                  : _azulHeader,
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                      Expanded(
-                                        flex: 4,
-                                        child: Text(
-                                          concepto,
-                                          style: const TextStyle(
-                                              fontSize: 11,
-                                              fontWeight: FontWeight.bold),
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                      ),
-                                      Expanded(
-                                        flex: 2,
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              fecha,
-                                              style: const TextStyle(
-                                                  fontSize: 10.5,
-                                                  fontWeight: FontWeight.w600),
-                                            ),
-                                            Text(
-                                              cuenta,
-                                              style: TextStyle(
-                                                  fontSize: 9.5,
-                                                  color: Colors.grey.shade600),
-                                              overflow: TextOverflow.ellipsis,
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                      Expanded(
-                                        flex: 2,
-                                        child: _buildCeldaDual(
-                                          "${_fmt.format(netoBs)} Bs",
-                                          "≈ \$ ${_fmt.format(equivUsd)}",
-                                          colorBs: Colors.black87,
-                                          negrita: true,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 10),
-                                      SizedBox(
-                                        width: 74,
-                                        height: 28,
-                                        child: OutlinedButton.icon(
-                                          onPressed: () => _abrirSubModalRecibo(
-                                              idTx: idTx, fallback: m),
-                                          icon: const Icon(
-                                              Icons.receipt_outlined,
-                                              size: 13),
-                                          label: const Text("Recibo",
-                                              style: TextStyle(fontSize: 10.5)),
-                                          style: OutlinedButton.styleFrom(
-                                            foregroundColor: _azulHeader,
-                                            side: BorderSide(
-                                                color: Colors.blue.shade200),
-                                            padding: const EdgeInsets.symmetric(
-                                                horizontal: 6),
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                );
-                              },
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _buildChipFiltroNom(String valor, String etiqueta) {
-    final activo = _filtroTipoNom == valor;
-    return InkWell(
-      onTap: () => setState(() => _filtroTipoNom = valor),
-      borderRadius: BorderRadius.circular(5),
-      child: Container(
-        height: 30,
-        padding: const EdgeInsets.symmetric(horizontal: 10),
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: activo ? _azulHeader : Colors.grey.shade100,
-          borderRadius: BorderRadius.circular(5),
-          border:
-              Border.all(color: activo ? _azulHeader : Colors.grey.shade300),
-        ),
-        child: Text(
-          etiqueta,
-          style: TextStyle(
-            fontSize: 10,
-            fontWeight: FontWeight.bold,
-            color: activo ? Colors.white : Colors.black87,
-          ),
-        ),
-      ),
-    );
-  }
-
-  // ==========================================================================
-  // SUB-MODAL 1: ESTADO DE CUENTA DETALLADO (CON REFERENCIAL EN $)
+  // SUB-MODAL 1: ESTADO DE CUENTA DETALLADO
   // ==========================================================================
 
   void _abrirSubModalMovimientos({
@@ -1805,12 +2024,9 @@ class _ModalReportesState extends State<ModalReportes>
     required double tasaRef,
   }) {
     String filtroTipo = 'TODOS';
-    final tasa = tasaRef > 0 ? tasaRef : widget.tasaUSD;
-    final futureEstadoCuenta = _getApi('obtenerEstadoCuenta', {
-      'cuentaId': cuentaId,
-      'fechaDesde': fechaDesde,
-      'fechaHasta': fechaHasta,
-    });
+    final tasa = tasaRef > 0 ? tasaRef : _w.tasaUSD;
+    final futureEstadoCuenta =
+        _getApi('obtenerConsultasConFecha', {'fecha': ''});
 
     showDialog(
       context: context,
@@ -1867,7 +2083,7 @@ class _ModalReportesState extends State<ModalReportes>
                           final activo = filtroTipo == f;
                           final label = f == 'TODOS'
                               ? 'Todos'
-                              : (f == 'INGRESO' ? 'Ingresos' : 'Egresos');
+                              : (f == 'INGRESO' ? 'Entradas' : 'Salidas');
                           return Padding(
                             padding: const EdgeInsets.only(right: 6),
                             child: InkWell(
@@ -1930,21 +2146,75 @@ class _ModalReportesState extends State<ModalReportes>
                           );
                         }
 
-                        final data = Map.from(raw);
-                        final sIni = _toDouble(data['saldoInicial']);
-                        final tIng = _toDouble(data['totalIngresos']);
-                        final tEgr = _toDouble(data['totalEgresos']);
-                        final sFin = _toDouble(data['saldoFinal']);
+                        final ctaUp = nombreCuenta.toUpperCase().trim();
+                        final idUp = cuentaId.toUpperCase().trim();
 
-                        final rawLista = List.from(data['movimientos'] ?? []);
-                        final listaFiltrada = rawLista.where((item) {
-                          final m = Map.from(item);
-                          if (filtroTipo == 'TODOS') return true;
-                          final signo = (m['signo'] ?? '').toString();
-                          final esIng =
-                              signo == '+' || _toDouble(m['efectivo']) > 0;
-                          return filtroTipo == 'INGRESO' ? esIng : !esIng;
-                        }).toList();
+                        double tIng = 0.0;
+                        double tEgr = 0.0;
+                        final listaCuenta = [];
+
+                        for (final item
+                            in List.from(raw['movimientos'] ?? [])) {
+                          if (item is! Map) continue;
+                          final fIso = _extraerFechaIso(item['fecha']);
+                          if (!_estaEnRango(fIso, fechaDesde, fechaHasta)) {
+                            continue;
+                          }
+
+                          final origUp =
+                              (item['origen'] ?? item['cuenta'] ?? '')
+                                  .toString()
+                                  .toUpperCase()
+                                  .trim();
+                          final destUp = (item['destino'] ?? '')
+                              .toString()
+                              .toUpperCase()
+                              .trim();
+                          final dir = _direccionMovimiento(item);
+                          final bs = _montoBsMovimiento(item);
+
+                          bool esEntradaCta = false;
+                          bool esSalidaCta = false;
+
+                          if (dir == 'INGRESO') {
+                            if (destUp == ctaUp ||
+                                destUp == idUp ||
+                                (destUp.isEmpty &&
+                                    (origUp == ctaUp || origUp == idUp))) {
+                              esEntradaCta = true;
+                            }
+                          } else if (dir == 'EGRESO') {
+                            if (origUp == ctaUp || origUp == idUp) {
+                              esSalidaCta = true;
+                            }
+                          } else {
+                            if (destUp == ctaUp || destUp == idUp) {
+                              esEntradaCta = true;
+                            } else if (origUp == ctaUp || origUp == idUp) {
+                              esSalidaCta = true;
+                            }
+                          }
+
+                          if (!esEntradaCta && !esSalidaCta) continue;
+
+                          if (esEntradaCta) {
+                            tIng += bs;
+                          } else {
+                            tEgr += bs;
+                          }
+
+                          if (filtroTipo == 'INGRESO' && !esEntradaCta) {
+                            continue;
+                          }
+                          if (filtroTipo == 'EGRESO' && !esSalidaCta) continue;
+
+                          final copia = Map.from(item);
+                          copia['_esEntradaCta'] = esEntradaCta;
+                          copia['fecha'] = fIso;
+                          listaCuenta.add(copia);
+                        }
+
+                        final netoCta = tIng - tEgr;
 
                         return Column(
                           children: [
@@ -1961,33 +2231,35 @@ class _ModalReportesState extends State<ModalReportes>
                                     MainAxisAlignment.spaceBetween,
                                 children: [
                                   _buildMiniDatoDual(
-                                    "Inicial",
-                                    "${_fmt.format(sIni)} Bs",
-                                    "\$ ${_fmt.format(tasa > 0 ? sIni / tasa : 0)}",
+                                    "Registros",
+                                    "${listaCuenta.length} movs",
+                                    "$fechaDesde → $fechaHasta",
                                   ),
                                   _buildMiniDatoDual(
-                                    "Ingresos",
+                                    "Entradas Cuenta",
                                     "+${_fmt.format(tIng)} Bs",
                                     "\$ ${_fmt.format(tasa > 0 ? tIng / tasa : 0)}",
                                     color: Colors.green.shade700,
                                   ),
                                   _buildMiniDatoDual(
-                                    "Egresos",
+                                    "Salidas Cuenta",
                                     "-${_fmt.format(tEgr)} Bs",
                                     "\$ ${_fmt.format(tasa > 0 ? tEgr / tasa : 0)}",
                                     color: Colors.red.shade700,
                                   ),
                                   _buildMiniDatoDual(
-                                    "Final",
-                                    "${_fmt.format(sFin)} Bs",
-                                    "\$ ${_fmt.format(tasa > 0 ? sFin / tasa : 0)}",
-                                    color: _azulHeader,
+                                    "Variación Neta",
+                                    "${netoCta >= 0 ? '+' : ''}${_fmt.format(netoCta)} Bs",
+                                    "\$ ${_fmt.format(tasa > 0 ? netoCta / tasa : 0)}",
+                                    color: netoCta >= 0
+                                        ? _azulHeader
+                                        : Colors.red.shade800,
                                   ),
                                 ],
                               ),
                             ),
                             Expanded(
-                              child: listaFiltrada.isEmpty
+                              child: listaCuenta.isEmpty
                                   ? const Center(
                                       child: Text(
                                         "Sin movimientos con este filtro.",
@@ -1998,21 +2270,16 @@ class _ModalReportesState extends State<ModalReportes>
                                   : ListView.separated(
                                       padding: const EdgeInsets.symmetric(
                                           horizontal: 12, vertical: 6),
-                                      itemCount: listaFiltrada.length,
+                                      itemCount: listaCuenta.length,
                                       separatorBuilder: (_, __) =>
                                           const Divider(height: 1),
                                       itemBuilder: (context, i) {
-                                        final m = Map.from(listaFiltrada[i]);
-                                        final signo =
-                                            (m['signo'] ?? '').toString();
-                                        final esIng = signo == '+' ||
-                                            _toDouble(m['efectivo']) > 0;
-                                        final montoAbs =
-                                            _toDouble(m['efectivo']).abs() > 0
-                                                ? _toDouble(m['efectivo']).abs()
-                                                : _toDouble(m['monto']);
-                                        final saldoCorr =
-                                            _toDouble(m['saldoCorriente']);
+                                        final m =
+                                            Map.from(listaCuenta[i] as Map);
+                                        final esIng =
+                                            m['_esEntradaCta'] == true;
+                                        final montoAbs = _montoBsMovimiento(m);
+                                        final equivUsd = _montoUsdMovimiento(m);
                                         final conceptoLimpio =
                                             _limpiarConcepto(m['concepto']);
 
@@ -2022,7 +2289,7 @@ class _ModalReportesState extends State<ModalReportes>
                                           child: Row(
                                             children: [
                                               SizedBox(
-                                                width: 72,
+                                                width: 78,
                                                 child: Text(
                                                   (m['fecha'] ?? '').toString(),
                                                   style: TextStyle(
@@ -2037,7 +2304,12 @@ class _ModalReportesState extends State<ModalReportes>
                                                       CrossAxisAlignment.start,
                                                   children: [
                                                     Text(
-                                                      conceptoLimpio,
+                                                      conceptoLimpio.isNotEmpty
+                                                          ? conceptoLimpio
+                                                          : (m['categoria'] ??
+                                                                  m['tipo'] ??
+                                                                  '')
+                                                              .toString(),
                                                       style: const TextStyle(
                                                           fontSize: 11,
                                                           fontWeight:
@@ -2047,7 +2319,7 @@ class _ModalReportesState extends State<ModalReportes>
                                                           TextOverflow.ellipsis,
                                                     ),
                                                     Text(
-                                                      "${m['tipo'] ?? ''}",
+                                                      "${m['categoria'] ?? m['tipo'] ?? ''}",
                                                       style: TextStyle(
                                                           fontSize: 9,
                                                           color: Colors
@@ -2062,7 +2334,7 @@ class _ModalReportesState extends State<ModalReportes>
                                                     CrossAxisAlignment.end,
                                                 children: [
                                                   Text(
-                                                    "${esIng ? '+' : '-'}${_fmt.format(montoAbs)} Bs  (≈ \$${_fmt.format(tasa > 0 ? montoAbs / tasa : 0)})",
+                                                    "${esIng ? '+' : '-'}${_fmt.format(montoAbs)} Bs",
                                                     style: TextStyle(
                                                       fontSize: 11,
                                                       fontWeight:
@@ -2074,7 +2346,7 @@ class _ModalReportesState extends State<ModalReportes>
                                                     ),
                                                   ),
                                                   Text(
-                                                    "Saldo: ${_fmt.format(saldoCorr)} Bs  (\$ ${_fmt.format(tasa > 0 ? saldoCorr / tasa : 0)})",
+                                                    "≈ \$ ${_fmt.format(equivUsd)}",
                                                     style: TextStyle(
                                                         fontSize: 9.5,
                                                         color: Colors
@@ -2169,12 +2441,8 @@ class _ModalReportesState extends State<ModalReportes>
                         rawData['recibo'] is Map;
 
                     if (!ok) {
-                      final netoFb = _toDouble(fallback['montoNeto']) > 0
-                          ? _toDouble(fallback['montoNeto'])
-                          : _toDouble(fallback['monto']);
-                      final tasaFb = _toDouble(fallback['tasaUsd']) > 0
-                          ? _toDouble(fallback['tasaUsd'])
-                          : widget.tasaUSD;
+                      final netoFb = _montoBsMovimiento(fallback);
+                      final equivFb = _montoUsdMovimiento(fallback);
                       return Padding(
                         padding: const EdgeInsets.all(20),
                         child: Column(
@@ -2198,7 +2466,7 @@ class _ModalReportesState extends State<ModalReportes>
                                 style: const TextStyle(fontSize: 11)),
                             const SizedBox(height: 6),
                             Text(
-                              "Monto Neto: ${_fmt.format(netoFb)} Bs  (≈ \$ ${_fmt.format(tasaFb > 0 ? netoFb / tasaFb : 0)})",
+                              "Monto Neto: ${_fmt.format(netoFb)} Bs  (≈ \$ ${_fmt.format(equivFb)})",
                               style: const TextStyle(
                                   fontSize: 13,
                                   fontWeight: FontWeight.bold,
