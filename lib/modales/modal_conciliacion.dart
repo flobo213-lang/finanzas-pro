@@ -1,4 +1,7 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
 
 import '../servicios/api_service.dart';
@@ -14,7 +17,7 @@ class ModalConciliacion extends StatefulWidget {
   });
 
   @override
-  State<ModalConciliacion> createState() => _ModalConciliacionState();
+  State createState() => _ModalConciliacionState();
 }
 
 class _PartidaData {
@@ -35,8 +38,7 @@ class _PartidaData {
 class _GastoData {
   final TextEditingController descCtrl = TextEditingController();
   final TextEditingController montoCtrl = TextEditingController();
-  final TextEditingController cedulaCtrl =
-      TextEditingController(); // <--- AGREGA ESTA LÍNEA
+  final TextEditingController cedulaCtrl = TextEditingController();
   String categoria = "OPERATIVO";
   String cuenta = "Caja Efectivo Bs";
   bool afectaCuadre = true;
@@ -44,13 +46,17 @@ class _GastoData {
   void dispose() {
     descCtrl.dispose();
     montoCtrl.dispose();
-    cedulaCtrl.dispose(); // <--- AGREGA ESTA LÍNEA
+    cedulaCtrl.dispose();
   }
 }
 
-class _ModalConciliacionState extends State<ModalConciliacion> {
+class _ModalConciliacionState extends State {
+  ModalConciliacion get _w => widget as ModalConciliacion;
+
   final NumberFormat _fmt =
       NumberFormat.currency(locale: 'es_VE', symbol: '', decimalDigits: 2);
+  final DateFormat _fmtApi = DateFormat('yyyy-MM-dd');
+  final DateFormat _fmtFecha = DateFormat('dd/MM/yyyy');
 
   final TextEditingController _observacionCtrl =
       TextEditingController(text: "CIERRE DE CAJA / TURNO");
@@ -59,13 +65,21 @@ class _ModalConciliacionState extends State<ModalConciliacion> {
   final TextEditingController _pagoMovilCtrl = TextEditingController();
 
   bool _procesando = false;
+  bool _cargandoTasas = false;
   DateTime _fechaCierre = DateTime.now();
+
+  late double _tasaUsdActiva;
+  late double _tasaUsdtActiva;
+  String _fechaTasaAplicada = '';
+
+  final Map _cacheTasasPorFecha = {};
+  List _historicoTasasOrdenado = [];
 
   double _ingresosDeclaradosBs = 0.0;
   int _ingresosDeclaradosCount = 0;
 
   String _cuentaSeleccionada = "Bancamiga";
-  final List<String> _cuentasDisponibles = [
+  final List _cuentasDisponibles = [
     "Bancamiga",
     "BNC",
     "BBVA",
@@ -75,18 +89,18 @@ class _ModalConciliacionState extends State<ModalConciliacion> {
     "Efectivo USD",
     "USDT",
   ];
-  final List<String> _bancos = ["Bancamiga", "BNC", "BBVA", "BDV", "Banesco"];
+  final List _bancos = ["Bancamiga", "BNC", "BBVA", "BDV", "Banesco"];
 
-  final List<_PartidaData> _partidas = [];
-  final List<_GastoData> _gastosVenta = [];
+  final List _partidas = [];
+  final List _gastosVenta = [];
 
   // Movimientos del día (solo los de VENTA_DIA)
-  List<Map<String, dynamic>> _movimientosDelDia = [];
-  final Set<String> _movimientosMarcados = {};
+  List _movimientosDelDia = [];
+  final Set _movimientosMarcados = {};
   bool _mostrarMovimientos = false;
   bool _cargandoMovimientos = false;
 
-  final List<String> _categoriasGasto = [
+  final List _categoriasGasto = [
     "OPERATIVO",
     "PERSONAL",
     "PROVEEDORES",
@@ -94,16 +108,19 @@ class _ModalConciliacionState extends State<ModalConciliacion> {
     "MANTENIMIENTO",
     "PRESTAMO_TRABAJADOR",
     "OTROS",
-    "ALQUILER", // <--- NUEVA
-    "GASTO_FINANCIERO", // <--- NUEVA
-    "IMPUESTOS", // <--- NUEVA
-    "AJUSTE_CAJA", // <--- NUEVA
-    "GASTOS_PERSONALES", // <--- NUEVA
+    "ALQUILER",
+    "GASTO_FINANCIERO",
+    "IMPUESTOS",
+    "AJUSTE_CAJA",
+    "GASTOS_PERSONALES",
   ];
 
   @override
   void initState() {
     super.initState();
+    _tasaUsdActiva = _w.tasaUSD;
+    _tasaUsdtActiva = _w.tasaUSDT;
+    _fechaTasaAplicada = _fmtApi.format(_fechaCierre);
     _cargarIngresosDeclarados();
     _autoCargarMovimientos();
   }
@@ -114,13 +131,199 @@ class _ModalConciliacionState extends State<ModalConciliacion> {
     _ventaSistemaCtrl.dispose();
     _montoCtrl.dispose();
     _pagoMovilCtrl.dispose();
-    for (var p in _partidas) {
-      p.dispose();
+    for (final item in _partidas) {
+      (item as _PartidaData).dispose();
     }
-    for (var g in _gastosVenta) {
-      g.dispose();
+    for (final item in _gastosVenta) {
+      (item as _GastoData).dispose();
     }
     super.dispose();
+  }
+
+  // ============================================================
+  // CONSULTA DE TASAS HISTÓRICAS POR FECHA
+  // ============================================================
+
+  double _toDouble(dynamic v) {
+    if (v == null) return 0.0;
+    if (v is num) return v.toDouble();
+    return double.tryParse(v.toString().replaceAll(',', '.')) ?? 0.0;
+  }
+
+  bool _esFechaAnterior(DateTime fecha) {
+    final hoy = DateTime.now();
+    final soloHoy = DateTime(hoy.year, hoy.month, hoy.day);
+    final soloFecha = DateTime(fecha.year, fecha.month, fecha.day);
+    return soloFecha.isBefore(soloHoy);
+  }
+
+  String _extraerFechaIso(dynamic rawFecha) {
+    final s = (rawFecha ?? '').toString().trim();
+    if (s.length >= 10 && s[4] == '-' && s[7] == '-') {
+      return s.substring(0, 10);
+    }
+    if (s.length >= 10 && s[2] == '/' && s[5] == '/') {
+      final p = s.substring(0, 10).split('/');
+      if (p.length == 3) return '${p[2]}-${p[1]}-${p[0]}';
+    }
+    return s;
+  }
+
+  Future _getApi(String action, Map params) async {
+    try {
+      final queryParams = params.entries
+          .map((e) => '${e.key}=${Uri.encodeComponent(e.value.toString())}')
+          .join('&');
+      final url = queryParams.isEmpty
+          ? '${ApiService.urlAppScript}?action=$action'
+          : '${ApiService.urlAppScript}?action=$action&$queryParams';
+      final response =
+          await http.get(Uri.parse(url)).timeout(const Duration(seconds: 20));
+      if (response.statusCode == 200) {
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map) return Map.from(decoded);
+      }
+    } catch (_) {}
+    return {'status': 'ERROR'};
+  }
+
+  Future _asegurarHistoricoTasas() async {
+    if (_historicoTasasOrdenado.isNotEmpty) return;
+    final res = await _getApi('obtenerTasasHistorico', {});
+    if (res is! Map) return;
+
+    final rawList =
+        res['historico'] ?? res['tasas'] ?? res['data'] ?? res['registros'];
+    if (rawList is! List) return;
+
+    final List parsed = [];
+    for (final item in rawList) {
+      if (item is! Map) continue;
+      final fIso = _extraerFechaIso(
+          item['FECHA'] ?? item['fecha'] ?? item['Fecha'] ?? '');
+      if (fIso.isEmpty) continue;
+
+      double bcv = 0.0;
+      double usdt = 0.0;
+      item.forEach((k, v) {
+        final kUp = k.toString().toUpperCase().trim();
+        if (kUp == 'BCV' || kUp == 'USD' || kUp == 'TASAUSD') {
+          bcv = _toDouble(v);
+        } else if (kUp == 'USDT' || kUp == 'TASAUSDT') {
+          usdt = _toDouble(v);
+        }
+      });
+
+      if (bcv > 0) {
+        parsed.add({'fecha': fIso, 'BCV': bcv, 'USDT': usdt});
+        _cacheTasasPorFecha[fIso] = {
+          'BCV': bcv,
+          'USDT': usdt,
+          'fechaRef': fIso,
+        };
+      }
+    }
+
+    parsed.sort((a, b) =>
+        (a['fecha'] ?? '').toString().compareTo((b['fecha'] ?? '').toString()));
+    _historicoTasasOrdenado = parsed;
+  }
+
+  Future _cargarTasasParaFecha(DateTime fecha) async {
+    final fechaIso = _fmtApi.format(fecha);
+
+    if (!_esFechaAnterior(fecha)) {
+      if (!mounted) return;
+      setState(() {
+        _tasaUsdActiva = _w.tasaUSD;
+        _tasaUsdtActiva = _w.tasaUSDT;
+        _fechaTasaAplicada = fechaIso;
+        _cargandoTasas = false;
+      });
+      return;
+    }
+
+    if (_cacheTasasPorFecha[fechaIso] is Map) {
+      final cached = Map.from(_cacheTasasPorFecha[fechaIso] as Map);
+      if (!mounted) return;
+      setState(() {
+        _tasaUsdActiva = _toDouble(cached['BCV']) > 0
+            ? _toDouble(cached['BCV'])
+            : _w.tasaUSD;
+        _tasaUsdtActiva = _toDouble(cached['USDT']) > 0
+            ? _toDouble(cached['USDT'])
+            : _w.tasaUSDT;
+        _fechaTasaAplicada = (cached['fechaRef'] ?? fechaIso).toString();
+        _cargandoTasas = false;
+      });
+      return;
+    }
+
+    setState(() => _cargandoTasas = true);
+
+    final res = await _getApi('obtenerTasasPorFecha', {'fecha': fechaIso});
+    if (res is Map && res['status'] == 'SUCCESS') {
+      final bcv = _toDouble(res['BCV'] ?? res['tasaUSD']);
+      final usdt = _toDouble(res['USDT'] ?? res['tasaUSDT']);
+      final fRef = _extraerFechaIso(res['fechaEfectiva'] ??
+          res['fechaUsada'] ??
+          res['fecha'] ??
+          fechaIso);
+      if (bcv > 0) {
+        final mapa = {
+          'BCV': bcv,
+          'USDT': usdt > 0 ? usdt : _w.tasaUSDT,
+          'fechaRef': fRef.isNotEmpty ? fRef : fechaIso,
+        };
+        _cacheTasasPorFecha[fechaIso] = mapa;
+        if (!mounted) return;
+        setState(() {
+          _tasaUsdActiva = bcv;
+          _tasaUsdtActiva = _toDouble(mapa['USDT']);
+          _fechaTasaAplicada = mapa['fechaRef'].toString();
+          _cargandoTasas = false;
+        });
+        return;
+      }
+    }
+
+    await _asegurarHistoricoTasas();
+    Map? mejor;
+    for (final reg in _historicoTasasOrdenado) {
+      if (reg is! Map) continue;
+      final f = (reg['fecha'] ?? '').toString();
+      if (f.compareTo(fechaIso) <= 0) {
+        mejor = reg;
+      } else {
+        break;
+      }
+    }
+
+    if (!mounted) return;
+    if (mejor != null && _toDouble(mejor['BCV']) > 0) {
+      final bcv = _toDouble(mejor['BCV']);
+      final usdt =
+          _toDouble(mejor['USDT']) > 0 ? _toDouble(mejor['USDT']) : _w.tasaUSDT;
+      final fRef = (mejor['fecha'] ?? fechaIso).toString();
+      _cacheTasasPorFecha[fechaIso] = {
+        'BCV': bcv,
+        'USDT': usdt,
+        'fechaRef': fRef,
+      };
+      setState(() {
+        _tasaUsdActiva = bcv;
+        _tasaUsdtActiva = usdt;
+        _fechaTasaAplicada = fRef;
+        _cargandoTasas = false;
+      });
+    } else {
+      setState(() {
+        _tasaUsdActiva = _w.tasaUSD;
+        _tasaUsdtActiva = _w.tasaUSDT;
+        _fechaTasaAplicada = fechaIso;
+        _cargandoTasas = false;
+      });
+    }
   }
 
   // ============================================================
@@ -134,9 +337,9 @@ class _ModalConciliacionState extends State<ModalConciliacion> {
     return concepto;
   }
 
-  Future<void> _cargarIngresosDeclarados() async {
+  Future _cargarIngresosDeclarados() async {
     try {
-      final fechaStr = DateFormat('yyyy-MM-dd').format(_fechaCierre);
+      final fechaStr = _fmtApi.format(_fechaCierre);
       final res = await ApiService.registrarAccionConRespuesta(
         "obtenerIngresosDeclaradosDelDia",
         {"fecha": fechaStr},
@@ -149,27 +352,28 @@ class _ModalConciliacionState extends State<ModalConciliacion> {
     } catch (_) {}
   }
 
-  Future<void> _autoCargarMovimientos() async {
+  Future _autoCargarMovimientos() async {
     setState(() => _cargandoMovimientos = true);
     try {
-      final fechaStr = DateFormat('yyyy-MM-dd').format(_fechaCierre);
+      final fechaStr = _fmtApi.format(_fechaCierre);
       final res = await ApiService.registrarAccionConRespuesta(
         "obtenerMovimientosDelDia",
         {"fecha": fechaStr},
       );
       if (!mounted) return;
-      final todos = List<Map<String, dynamic>>.from(res['movimientos'] ?? []);
+      final todos = List.from(res['movimientos'] ?? []);
 
-      // === FILTRO: solo movimientos con origen = VENTA_DIA ===
-      final soloVentaDia = todos.where((m) {
-        final origen = (m['origenFondos'] ?? '').toString().toUpperCase();
+      final soloVentaDia = todos.where((item) {
+        if (item is! Map) return false;
+        final origen = (item['origenFondos'] ?? '').toString().toUpperCase();
         return origen == 'VENTA_DIA';
       }).toList();
 
       setState(() {
         _movimientosDelDia = soloVentaDia;
         _movimientosMarcados.clear();
-        for (var m in soloVentaDia) {
+        for (final item in soloVentaDia) {
+          final m = item as Map;
           _movimientosMarcados.add(m['idTx'].toString());
         }
         _cargandoMovimientos = false;
@@ -198,15 +402,15 @@ class _ModalConciliacionState extends State<ModalConciliacion> {
       int commaPos = clean.indexOf(',');
       int digitsAfter = clean.length - commaPos - 1;
       if (digitsAfter == 3 && commaPos > 0 && clean.length > 4) {
-        clean = clean.replaceAll(',', ''); // 10,100 -> 10100
+        clean = clean.replaceAll(',', '');
       } else {
-        clean = clean.replaceAll(',', '.'); // 10,10 -> 10.10
+        clean = clean.replaceAll(',', '.');
       }
     } else if (dots == 1 && commas == 0) {
       int dotPos = clean.indexOf('.');
       int digitsAfter = clean.length - dotPos - 1;
       if (digitsAfter == 3 && dotPos > 0 && clean.length > 4) {
-        clean = clean.replaceAll('.', ''); // 10.100 -> 10100
+        clean = clean.replaceAll('.', '');
       }
     } else if (dots > 1) {
       clean = clean.replaceAll('.', '');
@@ -239,8 +443,8 @@ class _ModalConciliacionState extends State<ModalConciliacion> {
   bool _esBanco(String c) => _bancos.contains(c);
 
   double _montoEnBs(double monto, String cuenta) {
-    if (cuenta == "Efectivo USD") return monto * widget.tasaUSD;
-    if (cuenta == "USDT") return monto * widget.tasaUSDT;
+    if (cuenta == "Efectivo USD") return monto * _tasaUsdActiva;
+    if (cuenta == "USDT") return monto * _tasaUsdtActiva;
     return monto;
   }
 
@@ -262,7 +466,8 @@ class _ModalConciliacionState extends State<ModalConciliacion> {
 
   double _totalBruto() {
     double t = 0;
-    for (var p in _partidas) {
+    for (final item in _partidas) {
+      final p = item as _PartidaData;
       final pos = _parseInput(p.posCtrl.text);
       final pm = _parseInput(p.pmCtrl.text);
       t += _montoEnBs(pos, p.cuenta);
@@ -273,15 +478,16 @@ class _ModalConciliacionState extends State<ModalConciliacion> {
 
   double _totalComisiones() {
     double t = 0;
-    for (var p in _partidas) {
-      t += _comisionP(p);
+    for (final item in _partidas) {
+      t += _comisionP(item as _PartidaData);
     }
     return t;
   }
 
   double _totalGastosAfectan() {
     double t = 0;
-    for (var g in _gastosVenta) {
+    for (final item in _gastosVenta) {
+      final g = item as _GastoData;
       if (g.afectaCuadre) {
         t += _montoEnBs(_parseInput(g.montoCtrl.text), g.cuenta);
       }
@@ -291,7 +497,8 @@ class _ModalConciliacionState extends State<ModalConciliacion> {
 
   double _totalGastosRegistrados() {
     double t = 0;
-    for (var g in _gastosVenta) {
+    for (final item in _gastosVenta) {
+      final g = item as _GastoData;
       t += _montoEnBs(_parseInput(g.montoCtrl.text), g.cuenta);
     }
     return t;
@@ -299,7 +506,8 @@ class _ModalConciliacionState extends State<ModalConciliacion> {
 
   double _totalReferencia() {
     double t = 0;
-    for (var m in _movimientosDelDia) {
+    for (final item in _movimientosDelDia) {
+      final m = item as Map;
       if (!_movimientosMarcados.contains(m['idTx'].toString())) continue;
       final v = (m['montoNeto'] as num?)?.toDouble() ?? 0.0;
       final com = (m['comision'] as num?)?.toDouble() ?? 0.0;
@@ -314,9 +522,9 @@ class _ModalConciliacionState extends State<ModalConciliacion> {
     return t;
   }
 
-  // Venta del sistema: input en $, se convierte a Bs con la tasa
+  // Venta del sistema: input en $, se convierte a Bs con la tasa de la fecha elegida
   double _ventaSistemaBs() {
-    return _parseInput(_ventaSistemaCtrl.text) * widget.tasaUSD;
+    return _parseInput(_ventaSistemaCtrl.text) * _tasaUsdActiva;
   }
 
   void _agregarPartida() {
@@ -324,10 +532,11 @@ class _ModalConciliacionState extends State<ModalConciliacion> {
     final pm = _parseInput(_pagoMovilCtrl.text);
     if (pos <= 0 && pm <= 0) return;
 
-    final idx = _partidas.indexWhere((p) => p.cuenta == _cuentaSeleccionada);
+    final idx = _partidas.indexWhere(
+        (item) => (item as _PartidaData).cuenta == _cuentaSeleccionada);
     setState(() {
       if (idx != -1) {
-        final p = _partidas[idx];
+        final p = _partidas[idx] as _PartidaData;
         if (pos > 0) {
           final actual = _parseInput(p.posCtrl.text);
           p.posCtrl.text = (actual + pos).toStringAsFixed(2);
@@ -350,14 +559,14 @@ class _ModalConciliacionState extends State<ModalConciliacion> {
 
   void _quitarPartida(int i) {
     setState(() {
-      _partidas[i].dispose();
+      (_partidas[i] as _PartidaData).dispose();
       _partidas.removeAt(i);
     });
   }
 
   void _toggleComision(int i, int num) {
     setState(() {
-      final p = _partidas[i];
+      final p = _partidas[i] as _PartidaData;
       if (num == 1) {
         p.comision1Activa = !p.comision1Activa;
       } else {
@@ -372,7 +581,7 @@ class _ModalConciliacionState extends State<ModalConciliacion> {
 
   void _quitarGasto(int i) {
     setState(() {
-      _gastosVenta[i].dispose();
+      (_gastosVenta[i] as _GastoData).dispose();
       _gastosVenta.removeAt(i);
     });
   }
@@ -404,8 +613,9 @@ class _ModalConciliacionState extends State<ModalConciliacion> {
 
     setState(() => _procesando = true);
 
-    Map<String, dynamic> desglose = {};
-    for (var p in _partidas) {
+    final Map desglose = {};
+    for (final item in _partidas) {
+      final p = item as _PartidaData;
       final cta = p.cuenta;
       final pos = _parseInput(p.posCtrl.text);
       final pm = _parseInput(p.pmCtrl.text);
@@ -421,12 +631,12 @@ class _ModalConciliacionState extends State<ModalConciliacion> {
       };
     }
 
-    final fechaStr = DateFormat('yyyy-MM-dd').format(_fechaCierre);
+    final fechaStr = _fmtApi.format(_fechaCierre);
     final descuadre = ventaBs - distribuido - gastosAfectan - movMarcados;
 
-    // 1. Empaquetar los gastos para enviarlos juntos
-    List<Map<String, dynamic>> gastosPayload = [];
-    for (var g in _gastosVenta) {
+    final List gastosPayload = [];
+    for (final item in _gastosVenta) {
+      final g = item as _GastoData;
       final monto = _parseInput(g.montoCtrl.text);
       if (monto <= 0) continue;
       gastosPayload.add({
@@ -451,14 +661,14 @@ class _ModalConciliacionState extends State<ModalConciliacion> {
       "descuadreBs": descuadre,
       "observacion": _observacionCtrl.text.trim(),
       "desglose": desglose,
-      "tasaUSD": widget.tasaUSD,
-      "tasaUSDT": widget.tasaUSDT,
+      "tasaUSD": _tasaUsdActiva,
+      "tasaUSDT": _tasaUsdtActiva,
       "fechaOperacion": fechaStr,
       "gastosVenta": gastosPayload,
     };
 
     final res = await ApiService.registrarAccionConRespuesta(
-        "registrarCierreJornada", payload);
+        "registrarCierreJornada", Map.from(payload));
     if (!mounted) return;
 
     if (!(res['status'] == "SUCCESS" || res['exito'] == true)) {
@@ -487,11 +697,13 @@ class _ModalConciliacionState extends State<ModalConciliacion> {
 
   @override
   Widget build(BuildContext context) {
+    final esAnterior = _esFechaAnterior(_fechaCierre);
+
     return Dialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       child: Container(
-        width: 430,
-        constraints: const BoxConstraints(maxHeight: 720),
+        width: 440,
+        constraints: const BoxConstraints(maxHeight: 740),
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.circular(10),
@@ -508,6 +720,7 @@ class _ModalConciliacionState extends State<ModalConciliacion> {
                   children: [
                     _filaFechaYMovimientos(),
                     const SizedBox(height: 6),
+                    if (esAnterior) _avisoTasaHistorica(),
                     if (_ingresosDeclaradosBs > 0) _avisoDeclarados(),
                     _seccionVentaSistema(),
                     const SizedBox(height: 6),
@@ -578,7 +791,10 @@ class _ModalConciliacionState extends State<ModalConciliacion> {
           Row(
             children: [
               InkWell(
-                onTap: _autoCargarMovimientos,
+                onTap: () {
+                  _cargarTasasParaFecha(_fechaCierre);
+                  _autoCargarMovimientos();
+                },
                 child: Container(
                   padding: const EdgeInsets.all(3),
                   decoration: BoxDecoration(
@@ -609,16 +825,22 @@ class _ModalConciliacionState extends State<ModalConciliacion> {
   }
 
   Widget _filaFechaYMovimientos() {
+    final esAnterior = _esFechaAnterior(_fechaCierre);
+
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
       decoration: BoxDecoration(
-        color: Colors.grey.shade50,
+        color: esAnterior ? Colors.amber.shade50 : Colors.grey.shade50,
         borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: Colors.grey.shade300),
+        border: Border.all(
+            color: esAnterior ? Colors.amber.shade600 : Colors.grey.shade300),
       ),
       child: Row(
         children: [
-          const Icon(Icons.calendar_today, size: 12, color: Color(0xFF0F52BA)),
+          Icon(Icons.calendar_today,
+              size: 12,
+              color:
+                  esAnterior ? Colors.amber.shade900 : const Color(0xFF0F52BA)),
           const SizedBox(width: 5),
           InkWell(
             onTap: () async {
@@ -634,6 +856,7 @@ class _ModalConciliacionState extends State<ModalConciliacion> {
                   _movimientosDelDia = [];
                   _movimientosMarcados.clear();
                 });
+                _cargarTasasParaFecha(p);
                 _cargarIngresosDeclarados();
                 _autoCargarMovimientos();
               }
@@ -643,25 +866,75 @@ class _ModalConciliacionState extends State<ModalConciliacion> {
               decoration: BoxDecoration(
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(4),
-                border: Border.all(color: const Color(0xFF0F52BA)),
+                border: Border.all(
+                    color: esAnterior
+                        ? Colors.amber.shade800
+                        : const Color(0xFF0F52BA)),
               ),
               child: Row(
                 children: [
                   Text(
-                    DateFormat('dd/MM/yyyy').format(_fechaCierre),
-                    style: const TextStyle(
+                    _fmtFecha.format(_fechaCierre),
+                    style: TextStyle(
                         fontSize: 10,
                         fontWeight: FontWeight.bold,
-                        color: Color(0xFF0F52BA)),
+                        color: esAnterior
+                            ? Colors.amber.shade900
+                            : const Color(0xFF0F52BA)),
                   ),
                   const SizedBox(width: 4),
-                  const Icon(Icons.edit, size: 10, color: Color(0xFF0F52BA)),
+                  Icon(Icons.edit,
+                      size: 10,
+                      color: esAnterior
+                          ? Colors.amber.shade900
+                          : const Color(0xFF0F52BA)),
                 ],
               ),
             ),
           ),
-          const Spacer(),
-          if (_movimientosDelDia.isNotEmpty)
+          const SizedBox(width: 8),
+          Expanded(
+            child: _cargandoTasas
+                ? Row(
+                    children: [
+                      const SizedBox(
+                        width: 10,
+                        height: 10,
+                        child: CircularProgressIndicator(strokeWidth: 1.8),
+                      ),
+                      const SizedBox(width: 5),
+                      Text(
+                        "Buscando tasa...",
+                        style: TextStyle(
+                            fontSize: 9,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.grey.shade700),
+                      ),
+                    ],
+                  )
+                : Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(4),
+                      border: Border.all(color: Colors.grey.shade300),
+                    ),
+                    child: Text(
+                      "BCV: ${_tasaUsdActiva.toStringAsFixed(2)} | USDT: ${_tasaUsdtActiva.toStringAsFixed(2)}",
+                      style: TextStyle(
+                        fontSize: 9,
+                        fontWeight: FontWeight.bold,
+                        color: esAnterior
+                            ? Colors.amber.shade900
+                            : Colors.grey.shade800,
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+          ),
+          if (_movimientosDelDia.isNotEmpty) ...[
+            const SizedBox(width: 5),
             InkWell(
               onTap: _cargandoMovimientos ? null : _autoCargarMovimientos,
               borderRadius: BorderRadius.circular(4),
@@ -693,6 +966,43 @@ class _ModalConciliacionState extends State<ModalConciliacion> {
                 ),
               ),
             ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _avisoTasaHistorica() {
+    final fechaElegidaIso = _fmtApi.format(_fechaCierre);
+    final notaRef =
+        (_fechaTasaAplicada.isNotEmpty && _fechaTasaAplicada != fechaElegidaIso)
+            ? " (ref. $_fechaTasaAplicada)"
+            : "";
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      decoration: BoxDecoration(
+        color: Colors.amber.shade100,
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: Colors.amber.shade700, width: 1.2),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.warning_amber_rounded,
+              size: 15, color: Colors.amber.shade900),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              "AVISO: Vas a operar con fecha anterior (${_fmtFecha.format(_fechaCierre)}). Se aplicarán las tasas históricas: BCV ${_tasaUsdActiva.toStringAsFixed(2)} Bs/\$ y USDT ${_tasaUsdtActiva.toStringAsFixed(2)} Bs$notaRef.",
+              style: TextStyle(
+                fontSize: 9.5,
+                fontWeight: FontWeight.bold,
+                color: Colors.amber.shade900,
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -713,7 +1023,7 @@ class _ModalConciliacionState extends State<ModalConciliacion> {
           const SizedBox(width: 5),
           Expanded(
             child: Text(
-              "Ya declarado hoy: ${_fmt.format(_ingresosDeclaradosBs)} Bs ($_ingresosDeclaradosCount)",
+              "Ya declarado en esta fecha: ${_fmt.format(_ingresosDeclaradosBs)} Bs ($_ingresosDeclaradosCount)",
               style: TextStyle(
                   fontSize: 9,
                   fontWeight: FontWeight.bold,
@@ -806,7 +1116,7 @@ class _ModalConciliacionState extends State<ModalConciliacion> {
         children: [
           SizedBox(
             height: 30,
-            child: DropdownButtonFormField<String>(
+            child: DropdownButtonFormField(
               initialValue: _cuentaSeleccionada,
               style: const TextStyle(fontSize: 10, color: Colors.black87),
               isDense: true,
@@ -823,18 +1133,20 @@ class _ModalConciliacionState extends State<ModalConciliacion> {
               ),
               items: _cuentasDisponibles
                   .map((c) => DropdownMenuItem(
-                        value: c,
+                        value: c.toString(),
                         child: Row(
                           children: [
-                            Icon(_iconoCuenta(c),
-                                size: 11, color: _colorCuenta(c)),
+                            Icon(_iconoCuenta(c.toString()),
+                                size: 11, color: _colorCuenta(c.toString())),
                             const SizedBox(width: 5),
-                            Text(c, style: const TextStyle(fontSize: 10)),
+                            Text(c.toString(),
+                                style: const TextStyle(fontSize: 10)),
                           ],
                         ),
                       ))
                   .toList(),
-              onChanged: (v) => setState(() => _cuentaSeleccionada = v!),
+              onChanged: (v) =>
+                  setState(() => _cuentaSeleccionada = v.toString()),
             ),
           ),
           const SizedBox(height: 4),
@@ -941,7 +1253,7 @@ class _ModalConciliacionState extends State<ModalConciliacion> {
               children: _partidas
                   .asMap()
                   .entries
-                  .map((e) => _partidaRow(e.key, e.value))
+                  .map((e) => _partidaRow(e.key, e.value as _PartidaData))
                   .toList(),
             ),
     );
@@ -1019,7 +1331,6 @@ class _ModalConciliacionState extends State<ModalConciliacion> {
                   ),
                 ),
               ),
-              // PM solo para bancos. Caja / USD / USDT no tienen pago móvil.
               if (_esBanco(p.cuenta)) ...[
                 const SizedBox(width: 3),
                 SizedBox(
@@ -1065,7 +1376,7 @@ class _ModalConciliacionState extends State<ModalConciliacion> {
   }
 
   Widget _buildToggleComision(int i, int num) {
-    final p = _partidas[i];
+    final p = _partidas[i] as _PartidaData;
     final activa = num == 1 ? p.comision1Activa : p.comision2Activa;
     final label = num == 1 ? "0.25%" : "0.75%";
 
@@ -1113,7 +1424,10 @@ class _ModalConciliacionState extends State<ModalConciliacion> {
       color: Colors.red.shade700,
       child: Column(
         children: [
-          ..._gastosVenta.asMap().entries.map((e) => _gastoRow(e.key, e.value)),
+          ..._gastosVenta
+              .asMap()
+              .entries
+              .map((e) => _gastoRow(e.key, e.value as _GastoData)),
           const SizedBox(height: 3),
           InkWell(
             onTap: _agregarGasto,
@@ -1242,7 +1556,7 @@ class _ModalConciliacionState extends State<ModalConciliacion> {
               Expanded(
                 child: SizedBox(
                   height: 26,
-                  child: DropdownButtonFormField<String>(
+                  child: DropdownButtonFormField(
                     initialValue: g.categoria,
                     isExpanded: true,
                     style:
@@ -1255,11 +1569,12 @@ class _ModalConciliacionState extends State<ModalConciliacion> {
                     ),
                     items: _categoriasGasto
                         .map((c) => DropdownMenuItem(
-                            value: c,
-                            child:
-                                Text(c, style: const TextStyle(fontSize: 9.5))))
+                            value: c.toString(),
+                            child: Text(c.toString(),
+                                style: const TextStyle(fontSize: 9.5))))
                         .toList(),
-                    onChanged: (v) => setState(() => g.categoria = v!),
+                    onChanged: (v) =>
+                        setState(() => g.categoria = v.toString()),
                   ),
                 ),
               ),
@@ -1267,7 +1582,7 @@ class _ModalConciliacionState extends State<ModalConciliacion> {
               Expanded(
                 child: SizedBox(
                   height: 26,
-                  child: DropdownButtonFormField<String>(
+                  child: DropdownButtonFormField(
                     initialValue: g.cuenta,
                     isExpanded: true,
                     style:
@@ -1280,11 +1595,11 @@ class _ModalConciliacionState extends State<ModalConciliacion> {
                     ),
                     items: _cuentasDisponibles
                         .map((c) => DropdownMenuItem(
-                            value: c,
-                            child:
-                                Text(c, style: const TextStyle(fontSize: 9.5))))
+                            value: c.toString(),
+                            child: Text(c.toString(),
+                                style: const TextStyle(fontSize: 9.5))))
                         .toList(),
-                    onChanged: (v) => setState(() => g.cuenta = v!),
+                    onChanged: (v) => setState(() => g.cuenta = v.toString()),
                   ),
                 ),
               ),
@@ -1368,7 +1683,8 @@ class _ModalConciliacionState extends State<ModalConciliacion> {
       child: Column(
         children: [
           Column(
-            children: _movimientosDelDia.map((m) {
+            children: _movimientosDelDia.map((item) {
+              final m = item as Map;
               final id = m['idTx'].toString();
               final marcado = _movimientosMarcados.contains(id);
               final monto = (m['montoNeto'] as num?)?.toDouble() ?? 0.0;

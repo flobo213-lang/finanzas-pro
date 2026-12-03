@@ -31,6 +31,10 @@ class _ModalReportesState extends State with SingleTickerProviderStateMixin {
 
   late TabController _tabController;
 
+  // Caché de tasas históricas: 'yyyy-MM-dd' -> {'BCV': double, 'USDT': double}
+  final Map _cacheTasasPorFecha = {};
+  List _historicoTasasOrdenado = [];
+
   // --- PESTAÑA 1: CIERRE Y ARQUEO DIARIO ---
   DateTime _fechaDiario = DateTime.now();
   bool _cargandoDiario = false;
@@ -138,6 +142,103 @@ class _ModalReportesState extends State with SingleTickerProviderStateMixin {
         fechaIso.compareTo(hastaIso) <= 0;
   }
 
+  // ==========================================================================
+  // BÚSQUEDA DE TASAS HISTÓRICAS POR FECHA (CON RETROCESO A ÚLTIMO DÍA HÁBIL)
+  // ==========================================================================
+
+  Future _asegurarHistoricoTasas({bool forzar = false}) async {
+    if (_historicoTasasOrdenado.isNotEmpty && !forzar) return;
+
+    final res = await _getApi('obtenerTasasHistorico', {});
+    if (res is! Map) return;
+
+    final rawList =
+        res['historico'] ?? res['tasas'] ?? res['data'] ?? res['registros'];
+    if (rawList is! List) return;
+
+    final List parsed = [];
+    for (final item in rawList) {
+      if (item is! Map) continue;
+      final fIso = _extraerFechaIso(
+          item['FECHA'] ?? item['fecha'] ?? item['Fecha'] ?? '');
+      if (fIso.isEmpty) continue;
+
+      double bcv = 0.0;
+      double usdt = 0.0;
+      item.forEach((k, v) {
+        final kUp = k.toString().toUpperCase().trim();
+        if (kUp == 'BCV' || kUp == 'USD' || kUp == 'TASAUSD') {
+          bcv = _toDouble(v);
+        } else if (kUp == 'USDT' || kUp == 'TASAUSDT') {
+          usdt = _toDouble(v);
+        }
+      });
+
+      if (bcv > 0) {
+        parsed.add({'fecha': fIso, 'BCV': bcv, 'USDT': usdt});
+        _cacheTasasPorFecha[fIso] = {'BCV': bcv, 'USDT': usdt};
+      }
+    }
+
+    parsed.sort((a, b) =>
+        (a['fecha'] ?? '').toString().compareTo((b['fecha'] ?? '').toString()));
+    _historicoTasasOrdenado = parsed;
+  }
+
+  Map _resolverTasaDesdeCache(String fechaIso) {
+    if (fechaIso.isNotEmpty && _cacheTasasPorFecha[fechaIso] is Map) {
+      return Map.from(_cacheTasasPorFecha[fechaIso] as Map);
+    }
+
+    if (_historicoTasasOrdenado.isNotEmpty && fechaIso.isNotEmpty) {
+      Map? mejor;
+      for (final reg in _historicoTasasOrdenado) {
+        if (reg is! Map) continue;
+        final f = (reg['fecha'] ?? '').toString();
+        if (f.compareTo(fechaIso) <= 0) {
+          mejor = reg;
+        } else {
+          break;
+        }
+      }
+      if (mejor != null) {
+        final mapa = {
+          'BCV': _toDouble(mejor['BCV']),
+          'USDT': _toDouble(mejor['USDT']) > 0
+              ? _toDouble(mejor['USDT'])
+              : _w.tasaUSDT,
+        };
+        _cacheTasasPorFecha[fechaIso] = mapa;
+        return mapa;
+      }
+    }
+
+    return {'BCV': _w.tasaUSD, 'USDT': _w.tasaUSDT};
+  }
+
+  Future _consultarTasasPorFechaServidor(String fechaIso) async {
+    if (_cacheTasasPorFecha[fechaIso] is Map) {
+      return Map.from(_cacheTasasPorFecha[fechaIso] as Map);
+    }
+
+    final res = await _getApi('obtenerTasasPorFecha', {'fecha': fechaIso});
+    if (res is Map && res['status'] == 'SUCCESS') {
+      final bcv = _toDouble(res['BCV'] ?? res['tasaUSD']);
+      final usdt = _toDouble(res['USDT'] ?? res['tasaUSDT']);
+      if (bcv > 0) {
+        final mapa = {
+          'BCV': bcv,
+          'USDT': usdt > 0 ? usdt : _w.tasaUSDT,
+        };
+        _cacheTasasPorFecha[fechaIso] = mapa;
+        return mapa;
+      }
+    }
+
+    await _asegurarHistoricoTasas();
+    return _resolverTasaDesdeCache(fechaIso);
+  }
+
   /// Devuelve: 'INGRESO', 'EGRESO' o 'TRANSFERENCIA'
   String _direccionMovimiento(Map m) {
     final tipo = (m['tipo'] ?? '').toString().toUpperCase().trim();
@@ -183,6 +284,34 @@ class _ModalReportesState extends State with SingleTickerProviderStateMixin {
     return _toDouble(m['efectivo']) > 0 ? 'INGRESO' : 'EGRESO';
   }
 
+  double _tasaMovimiento(Map m) {
+    final moneda = (m['moneda'] ?? '').toString().toUpperCase().trim();
+    if (moneda == 'USDT') {
+      final tUsdt = _toDouble(m['tasaUsdt']);
+      if (tUsdt > 0) return tUsdt;
+      final t = _toDouble(m['tasa']);
+      if (t > 0) return t;
+      final fIso = _extraerFechaIso(m['fecha']);
+      final hist = _resolverTasaDesdeCache(fIso);
+      final hUsdt = _toDouble(hist['USDT']);
+      if (hUsdt > 0) return hUsdt;
+    }
+
+    final tUsd = _toDouble(m['tasaUsd']);
+    if (tUsd > 0) return tUsd;
+    final t = _toDouble(m['tasa']);
+    if (t > 0) return t;
+
+    final fIso = _extraerFechaIso(m['fecha']);
+    final hist = _resolverTasaDesdeCache(fIso);
+    final hBcv = _toDouble(hist['BCV']);
+    if (hBcv > 0) return hBcv;
+
+    final tUsdt = _toDouble(m['tasaUsdt']);
+    if (tUsdt > 0) return tUsdt;
+    return _w.tasaUSD > 0 ? _w.tasaUSD : 1.0;
+  }
+
   double _montoBsMovimiento(Map m) {
     final mBs = _toDouble(m['montoBs']).abs();
     if (mBs > 0) return mBs;
@@ -208,16 +337,6 @@ class _ModalReportesState extends State with SingleTickerProviderStateMixin {
       return monto * tasa;
     }
     return monto;
-  }
-
-  double _tasaMovimiento(Map m) {
-    final tUsd = _toDouble(m['tasaUsd']);
-    if (tUsd > 0) return tUsd;
-    final t = _toDouble(m['tasa']);
-    if (t > 0) return t;
-    final tUsdt = _toDouble(m['tasaUsdt']);
-    if (tUsdt > 0) return tUsdt;
-    return _w.tasaUSD > 0 ? _w.tasaUSD : 1.0;
   }
 
   double _montoUsdMovimiento(Map m) {
@@ -320,7 +439,7 @@ class _ModalReportesState extends State with SingleTickerProviderStateMixin {
   }
 
   // ==========================================================================
-  // CARGA DE DATOS POR PESTAÑA (COMPATIBLE CON ENDPOINTS DESPLEGADOS)
+  // CARGA DE DATOS POR PESTAÑA (CON TASAS HISTÓRICAS POR FECHA)
   // ==========================================================================
 
   Future _cargarCierreYArqueoDiario() async {
@@ -333,29 +452,41 @@ class _ModalReportesState extends State with SingleTickerProviderStateMixin {
     final resultados = await Future.wait([
       _getApi('obtenerResumenDiarioPorCuenta', {'fecha': fechaStr}),
       _getApi('obtenerConsultasConFecha', {'fecha': fechaStr}),
+      _consultarTasasPorFechaServidor(fechaStr),
     ]);
 
     if (!mounted) return;
 
     final resDiario = resultados[0];
     final resMovs = resultados[1];
+    final tasasDia = resultados[2] is Map ? Map.from(resultados[2] as Map) : {};
+
+    final double tasaBcvHist = _toDouble(tasasDia['BCV']) > 0
+        ? _toDouble(tasasDia['BCV'])
+        : _w.tasaUSD;
+    final double tasaUsdtHist = _toDouble(tasasDia['USDT']) > 0
+        ? _toDouble(tasasDia['USDT'])
+        : _w.tasaUSDT;
 
     if (resDiario is Map && resDiario['status'] == 'SUCCESS') {
+      final copia = Map.from(resDiario);
+      if (_toDouble(copia['tasaBCV']) <= 0) copia['tasaBCV'] = tasaBcvHist;
+      if (_toDouble(copia['tasaUSDT']) <= 0) copia['tasaUSDT'] = tasaUsdtHist;
       setState(() {
         _cargandoDiario = false;
-        _dataDiario = resDiario;
+        _dataDiario = copia;
       });
       return;
     }
 
-    // Respaldo inteligente usando obtenerConsultasConFecha&fecha=YYYY-MM-DD
+    // Respaldo inteligente usando obtenerConsultasConFecha&fecha=YYYY-MM-DD + tasas históricas del día
     if (resMovs is Map && resMovs['status'] == 'SUCCESS') {
       final movs = List.from(resMovs['movimientos'] ?? []);
       double totalVentasBs = 0.0;
       double totalEntradasBs = 0.0;
       double totalSalidasBs = 0.0;
-      double tasaBcvDia = _w.tasaUSD;
-      double tasaUsdtDia = _w.tasaUSDT;
+      double tasaBcvDia = tasaBcvHist;
+      double tasaUsdtDia = tasaUsdtHist;
 
       final Map resumenPorCuenta = {};
 
@@ -452,10 +583,14 @@ class _ModalReportesState extends State with SingleTickerProviderStateMixin {
       _errorMov = null;
     });
 
-    // El backend soporta fecha="" para devolver el historial completo sin error CORS
-    final res = await _getApi('obtenerConsultasConFecha', {'fecha': ''});
+    final resultados = await Future.wait([
+      _getApi('obtenerConsultasConFecha', {'fecha': ''}),
+      _asegurarHistoricoTasas(),
+    ]);
+
     if (!mounted) return;
 
+    final res = resultados[0];
     if (res is! Map || res['status'] != 'SUCCESS') {
       setState(() {
         _cargandoMov = false;
@@ -507,6 +642,7 @@ class _ModalReportesState extends State with SingleTickerProviderStateMixin {
       }),
       _getApi('obtenerConsultasConFecha', {'fecha': ''}),
       ApiService.obtenerSaldos(),
+      _asegurarHistoricoTasas(),
     ]);
 
     if (!mounted) return;
@@ -514,6 +650,9 @@ class _ModalReportesState extends State with SingleTickerProviderStateMixin {
     final resEF = resultados[0];
     final resMovs = resultados[1];
     final resSaldos = resultados[2];
+
+    final tasasIniHist = _resolverTasaDesdeCache(fDesde);
+    final tasasFinHist = _resolverTasaDesdeCache(fHasta);
 
     final listaMovs = [];
     if (resMovs is Map && resMovs['status'] == 'SUCCESS') {
@@ -538,22 +677,15 @@ class _ModalReportesState extends State with SingleTickerProviderStateMixin {
       return;
     }
 
-    // Cálculo consolidado inteligente desde los movimientos del período + saldos actuales
+    // Cálculo consolidado usando tasas históricas de inicio y cierre del corte
     double ingGlobalBs = 0.0;
     double egrGlobalBs = 0.0;
-    double tasaIni = _w.tasaUSD;
-    double tasaFin = _w.tasaUSD;
-
-    final listaOrdenada = List.from(listaMovs);
-    listaOrdenada.sort((a, b) =>
-        (a['fecha'] ?? '').toString().compareTo((b['fecha'] ?? '').toString()));
-
-    for (int i = 0; i < listaOrdenada.length; i++) {
-      final m = listaOrdenada[i] as Map;
-      final t = _tasaMovimiento(m);
-      if (i == 0 && t > 0) tasaIni = t;
-      if (t > 0) tasaFin = t;
-    }
+    double tasaIni = _toDouble(tasasIniHist['BCV']) > 0
+        ? _toDouble(tasasIniHist['BCV'])
+        : _w.tasaUSD;
+    double tasaFin = _toDouble(tasasFinHist['BCV']) > 0
+        ? _toDouble(tasasFinHist['BCV'])
+        : _w.tasaUSD;
 
     final Map cuentasMap = {};
     if (resSaldos is Map) {
@@ -575,7 +707,10 @@ class _ModalReportesState extends State with SingleTickerProviderStateMixin {
         }
         final saldoActual = _toDouble(v is Map ? v['monto'] : v);
         final esDivisa = up.contains('USD') || up.contains('USDT');
-        final tasaCta = up.contains('USDT') ? _w.tasaUSDT : tasaFin;
+        final tasaUsdtFin = _toDouble(tasasFinHist['USDT']) > 0
+            ? _toDouble(tasasFinHist['USDT'])
+            : _w.tasaUSDT;
+        final tasaCta = up.contains('USDT') ? tasaUsdtFin : tasaFin;
         final saldoActualBs = esDivisa ? saldoActual * tasaCta : saldoActual;
 
         cuentasMap[nombre] = {
