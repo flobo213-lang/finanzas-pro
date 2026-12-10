@@ -117,6 +117,7 @@ class _ModalOperacionesState extends State<ModalOperaciones> {
   Map<String, dynamic> _saldos = {};
   bool _cargandoSaldos = true;
   bool _procesando = false;
+  bool _huboCambios = false;
 
   final List<String> _cuentasBancos = [
     "Caja Efectivo Bs",
@@ -243,6 +244,9 @@ class _ModalOperacionesState extends State<ModalOperaciones> {
 
   Future<void> _cargarSaldosEnVivo() async {
     final res = await ApiService.obtenerSaldos();
+    if (res.isNotEmpty && res['status'] != 'ERROR') {
+      await CacheService.guardarSaldos(res);
+    }
     if (mounted) {
       setState(() {
         _saldos = res;
@@ -270,7 +274,9 @@ class _ModalOperacionesState extends State<ModalOperaciones> {
     _montoIngresoCtrl.dispose();
     _conceptoIngresoCtrl.dispose();
     _montoTraspasoCtrl.dispose();
+    _montoDestinoManualCtrl.dispose();
     _conceptoTraspasoCtrl.dispose();
+    _cedulaPrestamoEgresoCtrl.dispose();
     _montoCompraCtrl.dispose();
     _tasaBCVCtrl.dispose();
     _tasaUSDTCTRL.dispose();
@@ -769,6 +775,7 @@ class _ModalOperacionesState extends State<ModalOperaciones> {
 
     if (res['status'] == "SUCCESS" || res['exito'] == true) {
       await _cargarSaldosEnVivo();
+      _huboCambios = true;
       _mostrarMensaje(
         "Préstamo registrado. Deuda nueva: \$${(res['deudaNueva'] as num?)?.toStringAsFixed(2) ?? '?'}",
         Colors.green.shade800,
@@ -1183,6 +1190,7 @@ class _ModalOperacionesState extends State<ModalOperaciones> {
 
       _mostrarMensaje("Egreso registrado correctamente", Colors.green.shade800);
       await _cargarSaldosEnVivo();
+      _huboCambios = true;
       setState(() {
         _desgloseEgreso.clear();
         _conceptoEgresoCtrl.clear();
@@ -1309,6 +1317,7 @@ class _ModalOperacionesState extends State<ModalOperaciones> {
       _mostrarMensaje(
           "Ingreso registrado correctamente", Colors.green.shade800);
       await _cargarSaldosEnVivo();
+      _huboCambios = true;
       setState(() {
         _desgloseIngreso.clear();
         _conceptoIngresoCtrl.clear();
@@ -1416,6 +1425,7 @@ class _ModalOperacionesState extends State<ModalOperaciones> {
       _mostrarMensaje(
           "Traspaso registrado correctamente", Colors.green.shade800);
       await _cargarSaldosEnVivo();
+      _huboCambios = true;
       setState(() {
         _montoTraspasoCtrl.clear();
         _conceptoTraspasoCtrl.text = "Traspaso entre cuentas";
@@ -1500,6 +1510,7 @@ class _ModalOperacionesState extends State<ModalOperaciones> {
 
       _mostrarMensaje("Compra de divisa registrada", Colors.green.shade800);
       await _cargarSaldosEnVivo();
+      _huboCambios = true;
       setState(() {
         _montoCompraCtrl.clear();
         _fechaCompra = DateTime.now();
@@ -1517,110 +1528,117 @@ class _ModalOperacionesState extends State<ModalOperaciones> {
   // ============================================================
   @override
   Widget build(BuildContext context) {
-    return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-      child: Container(
-        width: 560,
-        constraints: const BoxConstraints(maxHeight: 720),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(10),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [Color(0xFF0F52BA), Color(0xFF1565C0)],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) Navigator.pop(context, _huboCambios);
+      },
+      child: Dialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        child: Container(
+          width: 560,
+          constraints: const BoxConstraints(maxHeight: 720),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [Color(0xFF0F52BA), Color(0xFF1565C0)],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                  borderRadius: BorderRadius.only(
+                    topLeft: Radius.circular(10),
+                    topRight: Radius.circular(10),
+                  ),
                 ),
-                borderRadius: BorderRadius.only(
-                  topLeft: Radius.circular(10),
-                  topRight: Radius.circular(10),
-                ),
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Row(
-                    children: [
-                      if (_vistaActual != null)
-                        InkWell(
-                          onTap: () => setState(() => _vistaActual = null),
-                          child: Container(
-                            padding: const EdgeInsets.all(4),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Row(
+                      children: [
+                        if (_vistaActual != null)
+                          InkWell(
+                            onTap: () => setState(() => _vistaActual = null),
+                            child: Container(
+                              padding: const EdgeInsets.all(4),
+                              margin: const EdgeInsets.only(right: 8),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.2),
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                              child: const Icon(Icons.arrow_back,
+                                  size: 14, color: Colors.white),
+                            ),
+                          )
+                        else
+                          Container(
+                            padding: const EdgeInsets.all(5),
                             margin: const EdgeInsets.only(right: 8),
                             decoration: BoxDecoration(
                               color: Colors.white.withValues(alpha: 0.2),
-                              borderRadius: BorderRadius.circular(4),
+                              borderRadius: BorderRadius.circular(5),
                             ),
-                            child: const Icon(Icons.arrow_back,
-                                size: 14, color: Colors.white),
+                            child: const Icon(Icons.swap_horiz,
+                                size: 15, color: Colors.white),
                           ),
-                        )
-                      else
-                        Container(
-                          padding: const EdgeInsets.all(5),
-                          margin: const EdgeInsets.only(right: 8),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.2),
-                            borderRadius: BorderRadius.circular(5),
+                        Text(
+                          _vistaActual == null
+                              ? "OPERACIONES"
+                              : _vistaActual == "EGRESO"
+                                  ? "EGRESO / PAGO"
+                                  : _vistaActual == "INGRESO"
+                                      ? "INGRESO / COBRO"
+                                      : _vistaActual == "TRASPASO"
+                                          ? "TRASPASO"
+                                          : "COMPRA DIVISA",
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 11.5,
+                            color: Colors.white,
+                            letterSpacing: 0.5,
                           ),
-                          child: const Icon(Icons.swap_horiz,
-                              size: 15, color: Colors.white),
                         ),
-                      Text(
-                        _vistaActual == null
-                            ? "OPERACIONES"
-                            : _vistaActual == "EGRESO"
-                                ? "EGRESO / PAGO"
-                                : _vistaActual == "INGRESO"
-                                    ? "INGRESO / COBRO"
-                                    : _vistaActual == "TRASPASO"
-                                        ? "TRASPASO"
-                                        : "COMPRA DIVISA",
-                        style: const TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 11.5,
-                          color: Colors.white,
-                          letterSpacing: 0.5,
-                        ),
-                      ),
-                    ],
-                  ),
-                  InkWell(
-                    onTap: () => Navigator.pop(context),
-                    child: Container(
-                      padding: const EdgeInsets.all(4),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.2),
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                      child: const Icon(Icons.close,
-                          size: 14, color: Colors.white),
+                      ],
                     ),
-                  ),
-                ],
+                    InkWell(
+                      onTap: () => Navigator.pop(context, _huboCambios),
+                      child: Container(
+                        padding: const EdgeInsets.all(4),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.2),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: const Icon(Icons.close,
+                            size: 14, color: Colors.white),
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            Flexible(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(12),
-                child: _vistaActual == null
-                    ? _buildVistaTarjetas()
-                    : _vistaActual == "EGRESO"
-                        ? _buildVistaEgreso()
-                        : _vistaActual == "INGRESO"
-                            ? _buildVistaIngreso()
-                            : _vistaActual == "TRASPASO"
-                                ? _buildVistaTraspaso()
-                                : _buildVistaCompraDivisa(),
+              Flexible(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(12),
+                  child: _vistaActual == null
+                      ? _buildVistaTarjetas()
+                      : _vistaActual == "EGRESO"
+                          ? _buildVistaEgreso()
+                          : _vistaActual == "INGRESO"
+                              ? _buildVistaIngreso()
+                              : _vistaActual == "TRASPASO"
+                                  ? _buildVistaTraspaso()
+                                  : _buildVistaCompraDivisa(),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
