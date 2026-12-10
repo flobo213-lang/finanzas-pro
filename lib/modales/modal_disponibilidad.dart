@@ -136,6 +136,14 @@ class _ModalDisponibilidadState extends State<ModalDisponibilidad> {
     try {
       final resTasas = await ApiService.obtenerTasas();
       final resSaldos = await ApiService.obtenerSaldos();
+
+      if (resTasas.isNotEmpty && resTasas['status'] != 'ERROR') {
+        await CacheService.guardarTasas(resTasas);
+      }
+      if (resSaldos.isNotEmpty && resSaldos['status'] != 'ERROR') {
+        await CacheService.guardarSaldos(resSaldos);
+      }
+
       if (!mounted) return;
 
       setState(() {
@@ -165,12 +173,19 @@ class _ModalDisponibilidadState extends State<ModalDisponibilidad> {
   void _llenarSaldosDesdeMapa(Map<String, dynamic>? mapa) {
     if (mapa == null) return;
 
-    // CANDADO: Solo leer el Mapa Limpio que envía el backend
     Map<String, dynamic> mapaSaldos = {};
     if (mapa.containsKey('saldosMap') && mapa['saldosMap'] is Map) {
       mapaSaldos = Map<String, dynamic>.from(mapa['saldosMap']);
     } else if (mapa.containsKey('saldos') && mapa['saldos'] is Map) {
       mapaSaldos = Map<String, dynamic>.from(mapa['saldos']);
+    } else if (mapa.containsKey('saldos') && mapa['saldos'] is List) {
+      for (var s in (mapa['saldos'] as List)) {
+        if (s is Map && s['cuenta'] != null) {
+          mapaSaldos[s['cuenta'].toString()] = s['monto'] ?? 0.0;
+        }
+      }
+    } else {
+      mapaSaldos = Map<String, dynamic>.from(mapa);
     }
 
     // Limpiar los campos en pantalla antes de poner los nuevos
@@ -259,10 +274,22 @@ class _ModalDisponibilidadState extends State<ModalDisponibilidad> {
   }
 
   Future<void> _sincronizar() async {
+    FocusScope.of(context).unfocus();
     setState(() => _sincronizando = true);
     try {
+      await CacheService.marcarSaldosViejos();
+      await CacheService.marcarTasasViejas();
+
       final resTasas = await ApiService.obtenerTasas();
       final resSaldos = await ApiService.obtenerSaldos();
+
+      if (resTasas.isNotEmpty && resTasas['status'] != 'ERROR') {
+        await CacheService.guardarTasas(resTasas);
+      }
+      if (resSaldos.isNotEmpty && resSaldos['status'] != 'ERROR') {
+        await CacheService.guardarSaldos(resSaldos);
+      }
+
       if (!mounted) return;
 
       setState(() {
@@ -285,11 +312,12 @@ class _ModalDisponibilidadState extends State<ModalDisponibilidad> {
         _ratioMargen =
             (resTasas['ratioMargen'] as num?)?.toDouble() ?? _ratioMargen;
         _llenarSaldosDesdeMapa(resSaldos);
+        _idempotenciaKeyPendiente = null;
         _sincronizando = false;
       });
       _mostrarMensaje("Sincronizado con el servidor", Colors.blue.shade800);
     } catch (_) {
-      setState(() => _sincronizando = false);
+      if (mounted) setState(() => _sincronizando = false);
       _mostrarMensaje("Error al sincronizar", Colors.red.shade800);
     }
   }
@@ -309,7 +337,7 @@ class _ModalDisponibilidadState extends State<ModalDisponibilidad> {
     for (var cta in _cuentas) {
       final v = _parseInput(_saldosControllers[cta['nombre']]!.text);
       if (v < 0) {
-        _mostrarMensaje("El saldo de ${cta['nombre']} no puede ser negativo",
+        _mostrarMensaje("El saldo de \${cta['nombre']} no puede ser negativo",
             Colors.red.shade800);
         return;
       }
@@ -365,7 +393,7 @@ class _ModalDisponibilidadState extends State<ModalDisponibilidad> {
       "monedas": monedas,
       "idempotenciaKey": _idempotenciaKeyPendiente!,
     };
-    
+
     try {
       final res = await ApiService.registrarAccionConRespuesta(
           "actualizarSaldosYTasas", payload);
@@ -387,7 +415,7 @@ class _ModalDisponibilidadState extends State<ModalDisponibilidad> {
         "tasaUSDTParalelo": tasaParalelo,
         "ratioMargen": _ratioMargen,
       });
-      
+
       // Importante: Ya NO guardamos saldos localmente, forzamos a que se actualicen del servidor
       await CacheService.marcarSaldosViejos();
 
@@ -396,15 +424,15 @@ class _ModalDisponibilidadState extends State<ModalDisponibilidad> {
       if (res['status'] == "SUCCESS" || res['exito'] == true) {
         final autoAjustados = res['autoAjustados'];
         final n = (autoAjustados is List) ? autoAjustados.length : 0;
-        
+
         if (n > 0) {
           _mostrarMensaje(
-              "Saldos actualizados. Se aplicaron $n auto-ajuste(s) de conciliación.",
+              "Saldos actualizados. Se aplicaron \$n auto-ajuste(s) de conciliación.",
               Colors.green.shade800);
         } else {
           _mostrarMensaje("Saldos y tasas actualizados", Colors.green.shade800);
         }
-        
+
         _idempotenciaKeyPendiente = null;
         Navigator.pop(context, true);
       } else {
@@ -413,12 +441,11 @@ class _ModalDisponibilidadState extends State<ModalDisponibilidad> {
       }
     } catch (e) {
       if (!mounted) return;
-      _mostrarMensaje("Error: $e", Colors.red.shade800);
+      _mostrarMensaje("Error: \$e", Colors.red.shade800);
     } finally {
       if (mounted) setState(() => _procesando = false);
     }
   }
-    
 
   // ============================================================
   // DIÁLOGO DE DESCUADRE
@@ -886,7 +913,7 @@ class _ModalDisponibilidadState extends State<ModalDisponibilidad> {
                                 ),
                               ),
                               Text(
-                                "${_fmt.format(_totalBs() + (_totalUsd() * _parseInput(_tasaUsdCtrl.text)) + (_totalUsdt() * _parseInput(_tasaUsdtCtrl.text)))} Bs",
+                                "\${_fmt.format(_totalBs() + (_totalUsd() * _parseInput(_tasaUsdCtrl.text)) + (_totalUsdt() * _parseInput(_tasaUsdtCtrl.text)))} Bs",
                                 style: const TextStyle(
                                   color: Colors.white,
                                   fontWeight: FontWeight.bold,
@@ -1026,7 +1053,7 @@ class _ModalDisponibilidadState extends State<ModalDisponibilidad> {
                       Border.all(color: _colorPct(pct).withValues(alpha: 0.4)),
                 ),
                 child: Text(
-                  "${pct >= 0 ? '+' : ''}${pct.toStringAsFixed(2)} %",
+                  "\${pct >= 0 ? '+' : ''}\${pct.toStringAsFixed(2)} %",
                   style: TextStyle(
                       fontSize: 7.5,
                       fontWeight: FontWeight.bold,
@@ -1143,11 +1170,11 @@ class _ModalDisponibilidadState extends State<ModalDisponibilidad> {
     String textoRef = "";
     if (monto > 0) {
       if (moneda == "\$" && tasaUsd > 0) {
-        textoRef = "≈ ${_fmt.format(monto * tasaUsd)} Bs";
+        textoRef = "≈ \${_fmt.format(monto * tasaUsd)} Bs";
       } else if (moneda == "₮" && tasaUsdt > 0) {
-        textoRef = "≈ ${_fmt.format(monto * tasaUsdt)} Bs";
+        textoRef = "≈ \${_fmt.format(monto * tasaUsdt)} Bs";
       } else if (moneda == "Bs" && tasaUsd > 0) {
-        textoRef = "≈ \$ ${_fmt.format(monto / tasaUsd)}";
+        textoRef = "≈ \$ \${_fmt.format(monto / tasaUsd)}";
       }
     }
 
