@@ -257,47 +257,31 @@ class ApiService {
 
   static Future<Map<String, dynamic>> obtenerSaldos(
       {bool forzarFresco = false}) async {
-    if (!forzarFresco && await CacheService.saldosFrescos()) {
+    if (!forzarFresco) {
       final cache = await CacheService.leerSaldos();
-      if (cache != null) return cache;
+      if (cache != null && cache.isNotEmpty) return cache;
     }
+
     try {
-      final timestamp = DateTime.now().millisecondsSinceEpoch;
-      final url = Uri.parse("$urlAppScript?action=obtenerSaldos&t=$timestamp");
+      final ts = DateTime.now().millisecondsSinceEpoch;
+      final uri = Uri.parse("$urlAppScript?action=obtenerSaldos&t=$ts");
 
-      // 1. Hacemos la petición SIN seguir la redirección automáticamente
-      final response = await http.get(url).timeout(const Duration(seconds: 15));
+      // GET simple sin headers custom
+      final response = await http.get(uri).timeout(const Duration(seconds: 15));
 
-      if (response.statusCode == 200) {
+      if (response.statusCode == 200 && response.body.isNotEmpty) {
         final decoded = jsonDecode(response.body);
-        if (decoded is Map<String, dynamic>) {
+        if (decoded is Map<String, dynamic> && decoded.isNotEmpty) {
           await CacheService.guardarSaldos(decoded);
           return decoded;
         }
-      } else if (response.statusCode == 302 &&
-          response.headers.containsKey('location')) {
-        // 2. Si Google nos redirige, atrapamos la URL nueva y la pedimos explícitamente
-        final redirectUrl = response.headers['location']!;
-        final finalResponse = await http
-            .get(Uri.parse(redirectUrl))
-            .timeout(const Duration(seconds: 15));
-
-        if (finalResponse.statusCode == 200) {
-          final decoded = jsonDecode(finalResponse.body);
-          if (decoded is Map<String, dynamic>) {
-            await CacheService.guardarSaldos(decoded);
-            return decoded;
-          }
-        }
       }
     } catch (e) {
-      if (kDebugMode) print("Error obtenerSaldos: $e");
+      if (kDebugMode) print("Error real en obtenerSaldos: $e");
     }
 
-    if (forzarFresco) return {};
     final cacheViejo = await CacheService.leerSaldos();
-    if (cacheViejo != null) return cacheViejo;
-    return {};
+    return cacheViejo ?? {};
   }
 
   static Future<Map<String, dynamic>> verificarEstadoDelDia() async {
