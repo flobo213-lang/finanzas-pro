@@ -146,13 +146,18 @@ class ApiService {
       final origen = payload['cuentaOrigen']?.toString() ?? '';
       final destino = payload['cuentaDestino']?.toString() ?? '';
       final monto = (payload['monto'] as num?)?.toDouble() ?? 0;
+      // LEER EL MONTO DESTINO CORRECTO
+      final montoDestino =
+          (payload['montoDestino'] as num?)?.toDouble() ?? monto;
       final tipo = payload['tipoTraspaso']?.toString() ?? '';
       final comision = tipo == 'OTRO_BANCO' ? monto * 0.003 : 0;
+
       if (saldos.containsKey(origen)) {
         saldos[origen] = saldos[origen]! - monto - comision;
       }
       if (saldos.containsKey(destino)) {
-        saldos[destino] = saldos[destino]! + monto;
+        saldos[destino] =
+            saldos[destino]! + montoDestino; // SE SUMA EL MONTO DESTINO
       }
     } else if (action == 'registrarCompraDivisa') {
       final origen = payload['cuentaOrigen']?.toString() ?? '';

@@ -1362,9 +1362,12 @@ class _ModalOperacionesState extends State<ModalOperaciones> {
     final monedaDestino = _monedaParaCuenta(_cuentaDestinoTraspaso);
 
     final montoEnOrigen = _convertir(montoEscrito, monedaCalc, monedaOrigen);
-    final montoEnDestino = _montoDestinoManualCtrl.text.trim().isNotEmpty
-        ? _parseInput(_montoDestinoManualCtrl.text)
-        : _convertir(montoEscrito, monedaCalc, monedaDestino);
+// Forzamos a que el campo manual SOLO se use si las monedas son distintas
+    final cruzaMoneda = monedaOrigen != monedaDestino;
+    final montoEnDestino =
+        (cruzaMoneda && _montoDestinoManualCtrl.text.trim().isNotEmpty)
+            ? _parseInput(_montoDestinoManualCtrl.text)
+            : _convertir(montoEscrito, monedaCalc, monedaDestino);
     final montoBs = _aBs(montoEscrito, monedaCalc);
 
     final comision = _comisionTraspaso(montoEnOrigen);
@@ -1428,6 +1431,7 @@ class _ModalOperacionesState extends State<ModalOperaciones> {
       _huboCambios = true;
       setState(() {
         _montoTraspasoCtrl.clear();
+        _montoDestinoManualCtrl.clear(); // <-- ESTA ES LA LÍNEA NUEVA
         _conceptoTraspasoCtrl.text = "Traspaso entre cuentas";
         _fechaTraspaso = DateTime.now();
       });

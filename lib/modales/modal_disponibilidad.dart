@@ -337,7 +337,7 @@ class _ModalDisponibilidadState extends State<ModalDisponibilidad> {
     for (var cta in _cuentas) {
       final v = _parseInput(_saldosControllers[cta['nombre']]!.text);
       if (v < 0) {
-        _mostrarMensaje("El saldo de \${cta['nombre']} no puede ser negativo",
+        _mostrarMensaje("El saldo de ${cta['nombre']} no puede ser negativo",
             Colors.red.shade800);
         return;
       }
@@ -427,7 +427,7 @@ class _ModalDisponibilidadState extends State<ModalDisponibilidad> {
 
         if (n > 0) {
           _mostrarMensaje(
-              "Saldos actualizados. Se aplicaron \$n auto-ajuste(s) de conciliación.",
+              "Saldos actualizados. Se aplicaron $n auto-ajuste(s) de conciliación.",
               Colors.green.shade800);
         } else {
           _mostrarMensaje("Saldos y tasas actualizados", Colors.green.shade800);
@@ -441,7 +441,7 @@ class _ModalDisponibilidadState extends State<ModalDisponibilidad> {
       }
     } catch (e) {
       if (!mounted) return;
-      _mostrarMensaje("Error: \$e", Colors.red.shade800);
+      _mostrarMensaje("Error: $e", Colors.red.shade800);
     } finally {
       if (mounted) setState(() => _procesando = false);
     }
@@ -913,7 +913,7 @@ class _ModalDisponibilidadState extends State<ModalDisponibilidad> {
                                 ),
                               ),
                               Text(
-                                "\${_fmt.format(_totalBs() + (_totalUsd() * _parseInput(_tasaUsdCtrl.text)) + (_totalUsdt() * _parseInput(_tasaUsdtCtrl.text)))} Bs",
+                                "${_fmt.format(_totalBs() + (_totalUsd() * _parseInput(_tasaUsdCtrl.text)) + (_totalUsdt() * _parseInput(_tasaUsdtCtrl.text)))} Bs",
                                 style: const TextStyle(
                                   color: Colors.white,
                                   fontWeight: FontWeight.bold,
@@ -1053,7 +1053,7 @@ class _ModalDisponibilidadState extends State<ModalDisponibilidad> {
                       Border.all(color: _colorPct(pct).withValues(alpha: 0.4)),
                 ),
                 child: Text(
-                  "\${pct >= 0 ? '+' : ''}\${pct.toStringAsFixed(2)} %",
+                  "${pct >= 0 ? '+' : ''}${pct.toStringAsFixed(2)} %",
                   style: TextStyle(
                       fontSize: 7.5,
                       fontWeight: FontWeight.bold,
@@ -1170,11 +1170,11 @@ class _ModalDisponibilidadState extends State<ModalDisponibilidad> {
     String textoRef = "";
     if (monto > 0) {
       if (moneda == "\$" && tasaUsd > 0) {
-        textoRef = "≈ \${_fmt.format(monto * tasaUsd)} Bs";
+        textoRef = "≈ ${_fmt.format(monto * tasaUsd)} Bs";
       } else if (moneda == "₮" && tasaUsdt > 0) {
-        textoRef = "≈ \${_fmt.format(monto * tasaUsdt)} Bs";
+        textoRef = "≈ ${_fmt.format(monto * tasaUsdt)} Bs";
       } else if (moneda == "Bs" && tasaUsd > 0) {
-        textoRef = "≈ \$ \${_fmt.format(monto / tasaUsd)}";
+        textoRef = "≈ \$ ${_fmt.format(monto / tasaUsd)}";
       }
     }
 
