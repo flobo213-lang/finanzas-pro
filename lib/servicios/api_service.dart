@@ -262,18 +262,32 @@ class ApiService {
       if (cache != null) return cache;
     }
     try {
-      // EL TRUCO: Agregamos un timestamp para que el navegador no cachee
       final timestamp = DateTime.now().millisecondsSinceEpoch;
-      final url = "$urlAppScript?action=obtenerSaldos&t=$timestamp";
+      final url = Uri.parse("$urlAppScript?action=obtenerSaldos&t=$timestamp");
 
-      final response =
-          await http.get(Uri.parse(url)).timeout(const Duration(seconds: 15));
+      // 1. Hacemos la petición SIN seguir la redirección automáticamente
+      final response = await http.get(url).timeout(const Duration(seconds: 15));
 
       if (response.statusCode == 200) {
         final decoded = jsonDecode(response.body);
         if (decoded is Map<String, dynamic>) {
           await CacheService.guardarSaldos(decoded);
           return decoded;
+        }
+      } else if (response.statusCode == 302 &&
+          response.headers.containsKey('location')) {
+        // 2. Si Google nos redirige, atrapamos la URL nueva y la pedimos explícitamente
+        final redirectUrl = response.headers['location']!;
+        final finalResponse = await http
+            .get(Uri.parse(redirectUrl))
+            .timeout(const Duration(seconds: 15));
+
+        if (finalResponse.statusCode == 200) {
+          final decoded = jsonDecode(finalResponse.body);
+          if (decoded is Map<String, dynamic>) {
+            await CacheService.guardarSaldos(decoded);
+            return decoded;
+          }
         }
       }
     } catch (e) {
