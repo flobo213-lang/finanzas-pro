@@ -167,6 +167,56 @@ class _ModalConsultasState extends State<ModalConsultas> {
     }
   }
 
+  Future<void> _confirmarAnulacion(String idTx) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        title: const Text("Anular Operación",
+            style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+        content: Text(
+            "¿Estás seguro de que deseas anular la transacción $idTx?\n\nEsta acción revertirá los saldos en las cuentas afectadas.",
+            style: const TextStyle(fontSize: 11)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text("Cancelar", style: TextStyle(fontSize: 11)),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.red.shade700,
+                foregroundColor: Colors.white),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text("Anular",
+                style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm != true) return;
+
+    final res = await ApiService.registrarAccionConRespuesta(
+        "anularOperacion", {"idTx": idTx});
+
+    if (!mounted) return;
+
+    if (res['status'] == "SUCCESS" || res['exito'] == true) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+            content: Text("Operación anulada correctamente"),
+            backgroundColor: Colors.green),
+      );
+      _cargarTodo(); // Recargar la lista para reflejar el cambio
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+            content: Text(res['mensaje'] ?? "Error al anular"),
+            backgroundColor: Colors.red),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Dialog(
@@ -1348,6 +1398,16 @@ class _ModalConsultasState extends State<ModalConsultas> {
                                   : Colors.red.shade700)
                               .withValues(alpha: 0.6))),
                 ],
+              ),
+              // --- BOTÓN DE ANULAR ---
+              const SizedBox(width: 4),
+              IconButton(
+                icon: const Icon(Icons.delete_outline,
+                    size: 18, color: Colors.red),
+                tooltip: "Anular transacción",
+                onPressed: () {
+                  if (idTx.isNotEmpty) _confirmarAnulacion(idTx);
+                },
               ),
             ],
           ),
@@ -3054,340 +3114,179 @@ class _ModalConsultasState extends State<ModalConsultas> {
                     style: const pw.TextStyle(
                         fontSize: 6, color: PdfColors.grey700)),
               ],
-              pw.SizedBox(height: 2),
-              pw.Text(
-                "Estos conceptos no forman parte del salario y no inciden en prestaciones, vacaciones, bono vacacional ni utilidades.",
-                style:
-                    const pw.TextStyle(fontSize: 6, color: PdfColors.grey700),
+              pw.Divider(thickness: 0.5),
+              pw.Row(
+                mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                children: [
+                  pw.Text("Total No Salarial:",
+                      style: const pw.TextStyle(
+                          fontWeight: pw.FontWeight.bold, fontSize: 8)),
+                  pw.Text(
+                      "\$ ${((datos['totalNoSalarial'] ?? 0) as num).toStringAsFixed(2)}",
+                      style: const pw.TextStyle(
+                          fontWeight: pw.FontWeight.bold, fontSize: 8)),
+                ],
               ),
               pw.Divider(thickness: 0.5),
             ],
-            pw.SizedBox(height: 2),
-            pw.Row(
-              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-              children: [
-                pw.Text("Total Bruto:",
-                    style: const pw.TextStyle(
-                        fontWeight: pw.FontWeight.bold, fontSize: 8)),
-                pw.Text(
-                    "\$ ${((datos['montoBrutoUSD'] ?? 0) as num).toStringAsFixed(2)}",
-                    style: const pw.TextStyle(
-                        fontWeight: pw.FontWeight.bold, fontSize: 8)),
-              ],
-            ),
             if (((datos['descuentoDeuda'] ?? 0) as num) > 0) ...[
-              pw.Divider(thickness: 0.5),
               pw.Row(
                 mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                 children: [
-                  pw.Text("Deuda Anterior:",
+                  pw.Text("Descuento Préstamo:",
                       style: const pw.TextStyle(fontSize: 8)),
                   pw.Text(
-                      "\$ ${((datos['deudaAnterior'] ?? 0) as num).toStringAsFixed(2)}",
-                      style: const pw.TextStyle(fontSize: 8)),
+                      "\$ ${((datos['descuentoDeuda'] ?? 0) as num).toStringAsFixed(2)}",
+                      style: const pw.TextStyle(
+                          fontSize: 8, color: PdfColors.red800)),
                 ],
               ),
-              pw.Row(
-                mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-                children: [
-                  pw.Text("Abono a Deuda:",
-                      style: const pw.TextStyle(
-                          fontSize: 8, color: PdfColors.green800)),
-                  pw.Text(
-                      "- \$ ${((datos['descuentoDeuda'] ?? 0) as num).toStringAsFixed(2)}",
-                      style: const pw.TextStyle(
-                          fontSize: 8, color: PdfColors.green800)),
-                ],
-              ),
-              pw.Row(
-                mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-                children: [
-                  pw.Text("Nueva Deuda:",
-                      style: const pw.TextStyle(
-                          fontSize: 8, fontWeight: pw.FontWeight.bold)),
-                  pw.Text(
-                      "\$ ${((datos['nuevoSaldoDeuda'] ?? 0) as num).toStringAsFixed(2)}",
-                      style: const pw.TextStyle(
-                          fontSize: 8, fontWeight: pw.FontWeight.bold)),
-                ],
-              ),
+              pw.Text(
+                  "   Deuda anterior: \$${((datos['deudaAnterior'] ?? 0) as num).toStringAsFixed(2)} → Nueva: \$${((datos['nuevoSaldoDeuda'] ?? 0) as num).toStringAsFixed(2)}",
+                  style: const pw.TextStyle(
+                      fontSize: 6, color: PdfColors.grey700)),
             ],
+            if (((datos['descuentoFaltas'] ?? 0) as num) > 0)
+              pw.Row(
+                mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                children: [
+                  pw.Text("Descuento Faltas:",
+                      style: const pw.TextStyle(fontSize: 8)),
+                  pw.Text(
+                      "\$ ${((datos['descuentoFaltas'] ?? 0) as num).toStringAsFixed(2)}",
+                      style: const pw.TextStyle(
+                          fontSize: 8, color: PdfColors.red800)),
+                ],
+              ),
+            pw.Divider(thickness: 0.5),
             pw.Row(
               mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
               children: [
-                pw.Text("Total Neto:",
-                    style: const pw.TextStyle(
+                pw.Text("NETO A PAGAR (\$):",
+                    style: pw.TextStyle(
                         fontWeight: pw.FontWeight.bold, fontSize: 9)),
                 pw.Text(
                     "\$ ${((datos['montoUSD'] ?? 0) as num).toStringAsFixed(2)}",
-                    style: const pw.TextStyle(
-                        fontWeight: pw.FontWeight.bold, fontSize: 9)),
+                    style: pw.TextStyle(
+                        fontWeight: pw.FontWeight.bold,
+                        fontSize: 9,
+                        color: PdfColors.green800)),
               ],
             ),
             pw.Row(
               mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
               children: [
-                pw.Text("Pagado en Bs:",
-                    style: const pw.TextStyle(
-                        fontWeight: pw.FontWeight.bold, fontSize: 9)),
-                pw.Text(
-                    "${((datos['montoBs'] ?? 0) as num).toStringAsFixed(2)} Bs",
-                    style: const pw.TextStyle(
-                        fontWeight: pw.FontWeight.bold, fontSize: 9)),
-              ],
-            ),
-            pw.Row(
-              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-              children: [
-                pw.Text("Tasa:", style: const pw.TextStyle(fontSize: 7)),
-                pw.Text(
-                    "${((datos['tasa'] ?? 0) as num).toStringAsFixed(2)} Bs/\$",
+                pw.Text("Tasa Aplicada:",
+                    style: const pw.TextStyle(fontSize: 7)),
+                pw.Text("${((datos['tasa'] ?? 0) as num).toStringAsFixed(2)}",
                     style: const pw.TextStyle(fontSize: 7)),
               ],
             ),
-            pw.Divider(thickness: 0.5),
+            pw.Row(
+              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+              children: [
+                pw.Text("TOTAL EN BS:",
+                    style: pw.TextStyle(
+                        fontWeight: pw.FontWeight.bold, fontSize: 9)),
+                pw.Text(
+                    "Bs ${((datos['montoBs'] ?? 0) as num).toStringAsFixed(2)}",
+                    style: pw.TextStyle(
+                        fontWeight: pw.FontWeight.bold,
+                        fontSize: 9,
+                        color: PdfColors.green800)),
+              ],
+            ),
+            pw.SizedBox(height: 8),
+            pw.Text("RECIBÍ CONFORME:",
+                style: const pw.TextStyle(
+                    fontWeight: pw.FontWeight.bold, fontSize: 7)),
+            pw.SizedBox(height: 15),
+            pw.Row(
+              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+              children: [
+                pw.Container(
+                  width: 120,
+                  decoration: const pw.BoxDecoration(
+                      border: pw.Border(
+                          top: pw.BorderSide(color: PdfColors.black))),
+                  padding: const pw.EdgeInsets.only(top: 2),
+                  child: pw.Text(datos['nombre'] ?? '',
+                      textAlign: pw.TextAlign.center,
+                      style: const pw.TextStyle(fontSize: 7)),
+                ),
+                pw.Container(
+                  width: 80,
+                  decoration: const pw.BoxDecoration(
+                      border: pw.Border(
+                          top: pw.BorderSide(color: PdfColors.black))),
+                  padding: const pw.EdgeInsets.only(top: 2),
+                  child: pw.Text("CI: V-${datos['cedula'] ?? ''}",
+                      textAlign: pw.TextAlign.center,
+                      style: const pw.TextStyle(fontSize: 7)),
+                ),
+              ],
+            ),
             pw.SizedBox(height: 4),
-            pw.Center(
-                child: pw.Text(datos['textoLegal'] ?? '',
-                    style: const pw.TextStyle(fontSize: 6),
-                    textAlign: pw.TextAlign.center)),
-            if (notaLegal != null && notaLegal.isNotEmpty) ...[
-              pw.SizedBox(height: 6),
-              pw.Divider(thickness: 0.3, color: PdfColors.grey400),
-              pw.Padding(
-                padding: const pw.EdgeInsets.symmetric(horizontal: 6),
-                child: pw.Text(notaLegal,
-                    style: const pw.TextStyle(
-                        fontSize: 6, color: PdfColors.grey700),
-                    textAlign: pw.TextAlign.justify),
-              ),
-            ],
-            pw.SizedBox(height: 20),
-            pw.Center(
-                child: pw.Text("__________________________",
-                    style: const pw.TextStyle(fontSize: 7))),
-            pw.Center(
-                child: pw.Text("Firma del Trabajador",
-                    style: const pw.TextStyle(fontSize: 6))),
+            pw.Text(
+                datos['textoLegal'] ??
+                    "HE RECIBIDO A MI ENTERA SATISFACCION EL PAGO",
+                textAlign: pw.TextAlign.center,
+                style: const pw.TextStyle(
+                    fontSize: 6, fontStyle: pw.FontStyle.italic)),
           ],
         );
       },
     ));
 
-    await Printing.layoutPdf(
-        onLayout: (PdfPageFormat format) async => doc.save());
+    await Printing.layoutPdf(onLayout: (f) async => doc.save());
   }
 
   void _mostrarDialogoRecibo(BuildContext context, Map<String, dynamic> datos) {
-    final notaLegal = datos['notaLegalBono'] as String?;
-
     showDialog(
       context: context,
-      barrierDismissible: false,
-      builder: (context) => AlertDialog(
+      builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-        contentPadding: EdgeInsets.zero,
+        title: const Text("Reimprimir Recibo",
+            style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
         content: SizedBox(
           width: 400,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                decoration: const BoxDecoration(
-                  color: Color(0xFF0F52BA),
-                  borderRadius: BorderRadius.only(
-                    topLeft: Radius.circular(10),
-                    topRight: Radius.circular(10),
+              Text(
+                  "Trabajador: ${datos['nombre']} (V-${datos['cedula']})\nFecha: ${datos['fecha']}",
+                  style: const TextStyle(fontSize: 11)),
+              const SizedBox(height: 15),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF0F52BA),
+                      foregroundColor: Colors.white,
+                    ),
+                    icon: const Icon(Icons.print, size: 16),
+                    label: const Text("Ticket 80mm",
+                        style: TextStyle(fontSize: 11)),
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      _imprimirReciboDocumento(datos, true);
+                    },
                   ),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Row(
-                      children: [
-                        Icon(Icons.receipt_long, size: 15, color: Colors.white),
-                        SizedBox(width: 8),
-                        Text("COMPROBANTE REIMPRESO",
-                            style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.bold,
-                                color: Colors.white,
-                                letterSpacing: 0.5)),
-                      ],
+                  const SizedBox(width: 10),
+                  ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.green.shade700,
+                      foregroundColor: Colors.white,
                     ),
-                    InkWell(
-                      onTap: () => Navigator.pop(context),
-                      child: const Icon(Icons.close,
-                          size: 16, color: Colors.white),
-                    ),
-                  ],
-                ),
-              ),
-              Flexible(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(12),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text("Fecha: ${datos['fecha'] ?? ''}",
-                          style:
-                              const TextStyle(fontSize: 9, color: Colors.grey)),
-                      Text("Operación: ${datos['tipo'] ?? ''}",
-                          style: const TextStyle(
-                              fontSize: 11, fontWeight: FontWeight.bold)),
-                      Text("Trabajador: ${datos['nombre'] ?? ''}",
-                          style: const TextStyle(fontSize: 10)),
-                      Text("Cédula: V-${datos['cedula'] ?? ''}",
-                          style: const TextStyle(fontSize: 10)),
-                      if (datos['fechaEgreso'] != null &&
-                          datos['fechaEgreso'].toString().isNotEmpty)
-                        Text("Fecha de Egreso: ${datos['fechaEgreso']}",
-                            style: TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.bold,
-                                color: Colors.red.shade700)),
-                      const Divider(height: 12),
-                      if (((datos['detSemana'] ?? 0) as num) > 0)
-                        _filaDesgloseRecibo(
-                            "Sueldo Semanal",
-                            (datos['detSemana'] as num).toDouble(),
-                            Colors.black87),
-                      if (((datos['detPrestaciones'] ?? 0) as num) > 0)
-                        _filaDesgloseRecibo(
-                            "Prestaciones",
-                            (datos['detPrestaciones'] as num).toDouble(),
-                            Colors.black87),
-                      if (((datos['detVacaciones'] ?? 0) as num) > 0)
-                        _filaDesgloseRecibo(
-                            "Vacaciones + Bono",
-                            (datos['detVacaciones'] as num).toDouble(),
-                            Colors.black87),
-                      if (((datos['detUtilidades'] ?? 0) as num) > 0)
-                        _filaDesgloseRecibo(
-                            "Utilidades",
-                            (datos['detUtilidades'] as num).toDouble(),
-                            Colors.black87),
-                      const Divider(height: 12),
-                      if (((datos['detAyudaFamiliar'] ?? 0) as num) > 0)
-                        _filaDesgloseRecibo(
-                            "Ayuda Familiar",
-                            (datos['detAyudaFamiliar'] as num).toDouble(),
-                            Colors.grey.shade700),
-                      if (((datos['detBonoAlimenticio'] ?? 0) as num) > 0)
-                        _filaDesgloseRecibo(
-                            "Bono Alimenticio",
-                            (datos['detBonoAlimenticio'] as num).toDouble(),
-                            Colors.grey.shade700),
-                      const Divider(height: 12),
-                      if (((datos['descuentoDeuda'] ?? 0) as num) > 0) ...[
-                        const Divider(height: 12),
-                        _filaDesgloseRecibo(
-                            "Deuda Anterior",
-                            (datos['deudaAnterior'] as num).toDouble(),
-                            Colors.red.shade700),
-                        _filaDesgloseRecibo(
-                            "Abono a Deuda",
-                            -(datos['descuentoDeuda'] as num).toDouble(),
-                            Colors.green.shade700),
-                        _filaDesgloseRecibo(
-                            "Nueva Deuda",
-                            (datos['nuevoSaldoDeuda'] as num).toDouble(),
-                            Colors.red.shade900,
-                            negrita: true),
-                      ],
-                      _filaDesgloseRecibo(
-                          "TOTAL USD",
-                          ((datos['montoUSD'] ?? 0) as num).toDouble(),
-                          Colors.blue,
-                          negrita: true,
-                          grande: true),
-                      _filaDesgloseRecibo(
-                          "TOTAL Bs",
-                          ((datos['montoBs'] ?? 0) as num).toDouble(),
-                          Colors.green,
-                          negrita: true,
-                          grande: true),
-                      const SizedBox(height: 8),
-                      Container(
-                        padding: const EdgeInsets.all(5),
-                        decoration: BoxDecoration(
-                            color: Colors.amber.shade50,
-                            borderRadius: BorderRadius.circular(4)),
-                        child: Text(datos['textoLegal'] ?? '',
-                            style: const TextStyle(
-                                fontSize: 8,
-                                fontWeight: FontWeight.bold,
-                                color: Colors.brown),
-                            textAlign: TextAlign.center),
-                      ),
-                      if (notaLegal != null && notaLegal.isNotEmpty) ...[
-                        const SizedBox(height: 8),
-                        const Divider(height: 1),
-                        const SizedBox(height: 6),
-                        Text(notaLegal,
-                            style: const TextStyle(
-                                fontSize: 8,
-                                color: Colors.black54,
-                                fontStyle: FontStyle.italic),
-                            textAlign: TextAlign.justify),
-                      ],
-                    ],
+                    icon: const Icon(Icons.picture_as_pdf, size: 16),
+                    label: const Text("PDF", style: TextStyle(fontSize: 11)),
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      _imprimirReciboDocumento(datos, false);
+                    },
                   ),
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: Colors.grey.shade50,
-                  borderRadius: const BorderRadius.only(
-                    bottomLeft: Radius.circular(10),
-                    bottomRight: Radius.circular(10),
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: SizedBox(
-                        height: 34,
-                        child: OutlinedButton.icon(
-                          icon: const Icon(Icons.print, size: 13),
-                          label: const Text("TICKET 80mm",
-                              style: TextStyle(
-                                  fontSize: 10, fontWeight: FontWeight.bold)),
-                          onPressed: () async {
-                            await _imprimirReciboDocumento(datos, true);
-                            if (!context.mounted) return;
-                            Navigator.pop(context);
-                          },
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: SizedBox(
-                        height: 34,
-                        child: ElevatedButton.icon(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFF0F52BA),
-                            foregroundColor: Colors.white,
-                          ),
-                          icon: const Icon(Icons.picture_as_pdf, size: 13),
-                          label: const Text("PDF",
-                              style: TextStyle(
-                                  fontSize: 10, fontWeight: FontWeight.bold)),
-                          onPressed: () async {
-                            await _imprimirReciboDocumento(datos, false);
-                            if (!context.mounted) return;
-                            Navigator.pop(context);
-                          },
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+                ],
               ),
             ],
           ),
@@ -3396,42 +3295,31 @@ class _ModalConsultasState extends State<ModalConsultas> {
     );
   }
 
-  String _limpiarOrigen(String origen) {
-    final idx = origen.indexOf(':');
-    if (idx > 0) {
-      final antes = origen.substring(0, idx).trim();
-      if (antes.isNotEmpty) return antes;
-    }
-    return origen;
-  }
-
-  String _limpiarConcepto(String concepto) {
-    final idx = concepto.indexOf('| IDEMP:');
-    if (idx > 0) return concepto.substring(0, idx).trim();
-    final idx2 = concepto.indexOf('IDEMP:');
-    if (idx2 > 0) return concepto.substring(0, idx2).trim();
-    return concepto;
-  }
-
   Map<String, String> _parsearNomina(String concepto, String origen) {
-    final limpio = _limpiarConcepto(concepto);
-    final idx = limpio.indexOf('Nómina:');
-    if (idx < 0) {
-      return {'titulo': limpio, 'cuenta': origen.isNotEmpty ? origen : '—'};
-    }
-    var resto = limpio.substring(idx + 7).trim();
-    String nombre = resto;
-    String cuenta = origen.isNotEmpty ? origen : '—';
-    final partes = resto.split('|');
-    if (partes.isNotEmpty) {
-      nombre = partes[0].trim();
-    }
-    if (partes.length > 1) {
-      var c = partes[1].trim();
-      final colon = c.lastIndexOf(':');
-      if (colon > 0) c = c.substring(0, colon).trim();
-      if (c.isNotEmpty) cuenta = c;
-    }
-    return {'titulo': nombre, 'cuenta': cuenta};
+    String titulo = "Pago Nómina";
+    String cuenta = origen;
+    try {
+      if (concepto.contains(": ")) {
+        final partes = concepto.split(": ");
+        final nombreYCed = partes.last;
+        final cuentaParts = partes.first.split(" - ");
+        if (cuentaParts.length > 1) {
+          cuenta = cuentaParts.last;
+        }
+        titulo = "Pago Nómina - $nombreYCed";
+      }
+    } catch (_) {}
+    return {"titulo": titulo, "cuenta": cuenta};
+  }
+
+  String _limpiarConcepto(String texto) {
+    String limpio = texto.replaceAll(RegExp(r'\| IDEMP:.*'), '').trim();
+    limpio = limpio.replaceAll(RegExp(r'\[INFORMATIVO.*?\]'), '').trim();
+    return limpio;
+  }
+
+  String _limpiarOrigen(String origen) {
+    if (origen.length > 40) return origen.substring(0, 40) + "...";
+    return origen;
   }
 }

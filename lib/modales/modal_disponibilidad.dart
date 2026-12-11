@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:uuid/uuid.dart';
 
 import '../servicios/api_service.dart';
 import '../servicios/cache_service.dart';
-import 'package:uuid/uuid.dart';
 
 class ModalDisponibilidad extends StatefulWidget {
   final double tasaUSD;
@@ -173,12 +173,14 @@ class _ModalDisponibilidadState extends State<ModalDisponibilidad> {
   void _llenarSaldosDesdeMapa(Map<String, dynamic>? mapa) {
     if (mapa == null) return;
 
+    // 1. Extraer la data en un Mapa unificado, soportando los 3 formatos posibles
     Map<String, dynamic> mapaSaldos = {};
     if (mapa.containsKey('saldosMap') && mapa['saldosMap'] is Map) {
       mapaSaldos = Map<String, dynamic>.from(mapa['saldosMap']);
     } else if (mapa.containsKey('saldos') && mapa['saldos'] is Map) {
       mapaSaldos = Map<String, dynamic>.from(mapa['saldos']);
     } else if (mapa.containsKey('saldos') && mapa['saldos'] is List) {
+      // Aquí está el arreglo: leer la lista (array)
       for (var s in (mapa['saldos'] as List)) {
         if (s is Map && s['cuenta'] != null) {
           mapaSaldos[s['cuenta'].toString()] = s['monto'] ?? 0.0;
@@ -188,11 +190,12 @@ class _ModalDisponibilidadState extends State<ModalDisponibilidad> {
       mapaSaldos = Map<String, dynamic>.from(mapa);
     }
 
-    // Limpiar los campos en pantalla antes de poner los nuevos
+    // 2. Limpiar los campos en pantalla antes de poner los nuevos
     for (var ctrl in _saldosControllers.values) {
       ctrl.text = "0,00";
     }
 
+    // 3. Asignar los nuevos valores
     mapaSaldos.forEach((key, val) {
       double monto = 0.0;
       if (val is num) {
@@ -204,9 +207,17 @@ class _ModalDisponibilidadState extends State<ModalDisponibilidad> {
             0.0;
       }
 
-      // Match exacto para evitar fantasmas
-      if (_saldosControllers.containsKey(key)) {
-        _saldosControllers[key]!.text = _fmt.format(monto);
+      // Buscar coincidencia exacta o por mayúsculas/minúsculas
+      String? cuentaKeyReal;
+      for (var cta in _saldosControllers.keys) {
+        if (cta.trim().toLowerCase() == key.trim().toLowerCase()) {
+          cuentaKeyReal = cta;
+          break;
+        }
+      }
+
+      if (cuentaKeyReal != null) {
+        _saldosControllers[cuentaKeyReal]!.text = _fmt.format(monto);
       }
     });
   }
