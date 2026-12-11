@@ -582,17 +582,28 @@ class _ModalOperacionesState extends State<ModalOperaciones> {
   }
 
   double _obtenerSaldoDisponible(String cuenta) {
+    // 1. Si el JSON viene como un objeto directo (por si acaso)
     final item = _saldos[cuenta];
     if (item is num) return item.toDouble();
-    if (item is String) {
-      final parsed =
-          double.tryParse(item.replaceAll('.', '').replaceAll(',', '.'));
-      if (parsed != null) return parsed;
+
+    // 2. LA CLAVE: Si el JSON viene como un Array/Lista (como en tu captura)
+    final arr = _saldos['saldos'];
+    if (arr is List) {
+      for (var s in arr) {
+        if (s is Map && s['cuenta'] == cuenta) {
+          final monto = s['monto'];
+          if (monto is num) return monto.toDouble();
+          if (monto is String) {
+            return double.tryParse(
+                    monto.replaceAll('.', '').replaceAll(',', '.')) ??
+                0.0;
+          }
+        }
+      }
     }
-    if (item is Map && item.containsKey('monto')) {
-      return (item['monto'] as num?)?.toDouble() ?? 0.0;
-    }
-    final mapa = _saldos['saldosMap'];
+
+    // 3. Si el JSON viene como un Mapa (otra estructura posible)
+    final mapa = _saldos['saldosMap'] ?? _saldos['saldos'];
     if (mapa is Map && mapa.containsKey(cuenta)) {
       final v = mapa[cuenta];
       if (v is num) return v.toDouble();
@@ -601,14 +612,8 @@ class _ModalOperacionesState extends State<ModalOperaciones> {
             0.0;
       }
     }
-    final arr = _saldos['saldos'];
-    if (arr is List) {
-      for (var s in arr) {
-        if (s is Map && s['cuenta'] == cuenta) {
-          return (s['monto'] as num?)?.toDouble() ?? 0.0;
-        }
-      }
-    }
+
+    // 4. Si no encuentra nada, 0
     return 0.0;
   }
 
