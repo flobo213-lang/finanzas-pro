@@ -110,7 +110,6 @@ function manejarPeticionApi(action, payload) {
       action === "obtenerCierresDelRango" ||
       action === "obtenerDetalleCierre" ||
       action === "obtenerHistorialPrestamos" ||
-      action === "obtenerDetallePorCategoria" ||
       action === "obtenerConciliacionPorCuenta" ||
       action === "obtenerDetalleRecibo" ||
       action === "obtenerEstadoFinanciero" ||
@@ -144,7 +143,6 @@ function manejarPeticionApi(action, payload) {
       else if (action === "obtenerPendientesPorPagar") resG = obtenerPendientesPorPagar();
       else if (action === "buscarGastos") resG = buscarGastos(payload);
       else if (action === "obtenerEstadisticas") resG = obtenerEstadisticas(payload);
-      else if (action === "obtenerDetallePorCategoria") resG = obtenerDetallePorCategoria(payload);
       else if (action === "obtenerConciliacionPorCuenta") resG = obtenerConciliacionPorCuenta(payload);
       else if (action === "obtenerCierresDelRango") resG = obtenerCierresDelRango(payload);
       else if (action === "obtenerDetalleCierre") resG = obtenerDetalleCierre(payload);
@@ -171,15 +169,10 @@ function manejarPeticionApi(action, payload) {
     else if (action === "guardarTasaDelDia") res = guardarTasaDelDia(payload);
     else if (action === "actualizarSaldosYTasas") res = actualizarSaldosYTasas(payload);
     else if (action === "registrarCierreJornada") res = registrarCierreJornada(payload);
-    else if (action === "obtenerIngresosDeclaradosDelDia") res = obtenerIngresosDeclaradosDelDia(payload);
     else if (action === "procesarOperacionTrabajador") res = procesarOperacionTrabajador(payload);
-    else if (action === "registrarTransaccion") res = registrarTransaccion(payload);
     else if (action === "registrarOperacion") res = registrarOperacion(payload);
     else if (action === "registrarIngreso") res = registrarIngreso(payload);
     else if (action === "registrarFaltante") res = registrarFaltante(payload);
-    else if (action === "registrarPrestamoTrabajador" || action === "registrarPrestamo") res = registrarPrestamoTrabajador(payload);
-    else if (action === "obtenerMovimientosDelDia") res = obtenerMovimientosDelDia(payload);
-    else if (action === "obtenerDashboard") res = obtenerDashboard(payload);
     else if (action === "registrarPendiente") res = registrarPendiente(payload);
     else if (action === "marcarPendientePagado") res = marcarPendientePagado(payload);
     else if (action === "registrarCompraDivisa") res = registrarCompraDivisa(payload);
@@ -4524,6 +4517,7 @@ function obtenerResumenDiarioPorCuenta(payload) {
     cuentas: resumenCuentas
   };
 }
+
 function anularOperacion(payload) {
   var ss = obtenerSpreadsheet();
   var sheetHistorial = ss.getSheetByName("HISTORIAL");
@@ -4544,7 +4538,7 @@ function anularOperacion(payload) {
   for (var i = 0; i < data.length; i++) {
     var idFila = (data[i][0] || "").toString().trim().toUpperCase();
     if (idFila === idTx) {
-      filaIndex = i + 2; // +2 porque empieza en fila 2 (índice 1) y el array es base 0
+      filaIndex = i + 2;
       var row = data[i];
       mov = {
         tipo: row[2] ? row[2].toString().toUpperCase() : "",
@@ -4565,42 +4559,35 @@ function anularOperacion(payload) {
     return { status: "ERROR", mensaje: "No se encontró la transacción con ID: " + idTx };
   }
 
-  // Validar que no sea ya una anulación para no restar dos veces
+  // Validar que no se haya anulado ya
   if (mov.concepto.indexOf("[ANULADA]") !== -1) {
     return { status: "ERROR", mensaje: "Esta transacción ya fue anulada previamente." };
   }
 
-  // Obtener los deltas que aplicó la transacción original para revertirlos
+  // Obtener los deltas para revertir
   var deltas = _obtenerCuentasDeMovimiento(mov);
   if (deltas.length === 0) {
-    return { status: "ERROR", mensaje: "No se pudo determinar el impacto en saldos de esta transacción." };
+    return { status: "ERROR", mensaje: "No se pudo determinar el impacto en saldos." };
   }
 
   // Revertir saldos (aplicar el inverso)
   for (var d = 0; d < deltas.length; d++) {
     var cuenta = deltas[d].cuenta;
-    var deltaOriginal = deltas[d].delta;
-    var deltaInverso = -deltaOriginal; // Si restó, ahora suma. Si sumó, ahora resta.
-    
+    var deltaInverso = -deltas[d].delta;
     try {
       actualizarSaldoEnHojaSaldos(sheetSaldos, cuenta, deltaInverso, true);
     } catch (e) {
-      return { status: "ERROR", mensaje: "Error al revertir saldo en cuenta " + cuenta + ": " + e.toString() };
+      return { status: "ERROR", mensaje: "Error al revertir saldo en " + cuenta + ": " + e.toString() };
     }
   }
 
-  // Marcar como anulada en el historial y poner el monto en 0 (opcional)
-  // Para no romper la auditoría, simplemente le agregamos el prefijo [ANULADA] al concepto
+  // Marcar como anulada en el historial
   var nuevoConcepto = "[ANULADA] " + mov.concepto;
-  sheetHistorial.getRange(filaIndex, 10).setValue(nuevoConcepto); // Columna J (Concepto)
+  sheetHistorial.getRange(filaIndex, 10).setValue(nuevoConcepto);
   
-  // Si quieres que el monto se vaya a cero en la hoja para que no sume en reportes:
-  // sheetHistorial.getRange(filaIndex, 6).setValue(0); // Columna F (Monto)
-  // sheetHistorial.getRange(filaIndex, 8).setValue(0); // Columna H (Monto Neto BS)
-
   return {
     status: "SUCCESS",
     exito: true,
-    mensaje: "Operación anulada correctamente. Saldos revertidos."
+    mensaje: "Operación anulada. Saldos revertidos."
   };
 }
