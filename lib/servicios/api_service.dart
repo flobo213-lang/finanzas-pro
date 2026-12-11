@@ -146,7 +146,6 @@ class ApiService {
       final origen = payload['cuentaOrigen']?.toString() ?? '';
       final destino = payload['cuentaDestino']?.toString() ?? '';
       final monto = (payload['monto'] as num?)?.toDouble() ?? 0;
-      // LEER EL MONTO DESTINO CORRECTO
       final montoDestino =
           (payload['montoDestino'] as num?)?.toDouble() ?? monto;
       final tipo = payload['tipoTraspaso']?.toString() ?? '';
@@ -156,8 +155,7 @@ class ApiService {
         saldos[origen] = saldos[origen]! - monto - comision;
       }
       if (saldos.containsKey(destino)) {
-        saldos[destino] =
-            saldos[destino]! + montoDestino; // SE SUMA EL MONTO DESTINO
+        saldos[destino] = saldos[destino]! + montoDestino;
       }
     } else if (action == 'registrarCompraDivisa') {
       final origen = payload['cuentaOrigen']?.toString() ?? '';
@@ -264,11 +262,13 @@ class ApiService {
       if (cache != null) return cache;
     }
     try {
-      final response = await http
-          .get(
-            Uri.parse("$urlAppScript?action=obtenerSaldos"),
-          )
-          .timeout(const Duration(seconds: 120));
+      // EL TRUCO: Agregamos un timestamp para que el navegador no cachee
+      final timestamp = DateTime.now().millisecondsSinceEpoch;
+      final url = "$urlAppScript?action=obtenerSaldos&t=$timestamp";
+
+      final response =
+          await http.get(Uri.parse(url)).timeout(const Duration(seconds: 15));
+
       if (response.statusCode == 200) {
         final decoded = jsonDecode(response.body);
         if (decoded is Map<String, dynamic>) {
@@ -279,6 +279,8 @@ class ApiService {
     } catch (e) {
       if (kDebugMode) print("Error obtenerSaldos: $e");
     }
+
+    if (forzarFresco) return {};
     final cacheViejo = await CacheService.leerSaldos();
     if (cacheViejo != null) return cacheViejo;
     return {};
