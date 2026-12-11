@@ -1,6 +1,6 @@
 // ============================================================================
 // FINANZAS PRO — BACKEND
-// Versión: 5.7.2 V242 - Hotfix Auditoría (18-11-2026)
+// Versión: 5.7.3 V243 - Refactor Limpio y Multimoneda (2026)
 // ============================================================================
 
 var SPREADSHEET_ID = "1hUosJCAw9Xtg1pR5zku5TDpIiiji0cM6TDr-COE-Rqc";
@@ -39,6 +39,11 @@ function limpiarNumero(valor) {
   return parseFloat(str) || 0.0;
 }
 
+function _r2(num) {
+  var val = limpiarNumero(num);
+  return Math.round((val + Number.EPSILON) * 100) / 100;
+}
+
 function extraerDatosPeticion(e) {
   var action = "";
   var payload = {};
@@ -53,13 +58,13 @@ function extraerDatosPeticion(e) {
     if (e && e.parameter) {
       action = action || e.parameter.action || "";
       if (e.parameter.payload) {
-        try { payload = JSON.parse(e.parameter.payload); } catch(err) { payload = e.parameter.payload; }
+        try { payload = JSON.parse(e.parameter.payload); } catch (err) { payload = e.parameter.payload; }
       } else if (Object.keys(payload).length === 0) {
         for (var k in e.parameter) { if (k !== "action") payload[k] = e.parameter[k]; }
       }
     }
-    if (typeof payload === 'string') {
-       try { payload = JSON.parse(payload); } catch(ex){}
+    if (typeof payload === "string") {
+      try { payload = JSON.parse(payload); } catch (ex) {}
     }
   } catch (err) {}
   return { action: action, payload: payload };
@@ -87,14 +92,14 @@ function doPost(e) {
 
 function manejarPeticionApi(action, payload) {
   // GETs NO usan lock
-  if (action === "obtenerTasas" || 
-      action === "obtenerSaldos" || 
+  if (action === "obtenerTasas" ||
+      action === "obtenerSaldos" ||
       action === "obtenerCuentas" ||
       action === "obtenerEstadoCuenta" ||
       action === "obtenerMaestroCuentas" ||
-      action === "obtenerTasasHistorico"||
+      action === "obtenerTasasHistorico" ||
       action === "obtenerTasasPorFecha" ||
-      action === "verificarEstadoDelDia"||
+      action === "verificarEstadoDelDia" ||
       action === "buscarTrabajador" ||
       action === "obtenerConsultasConFecha" ||
       action === "obtenerResumenGerencial" ||
@@ -110,9 +115,10 @@ function manejarPeticionApi(action, payload) {
       action === "obtenerDetalleRecibo" ||
       action === "obtenerEstadoFinanciero" ||
       action === "obtenerResumenCierreDiario" ||
-      action === "obtenerResumenDiarioPorCuenta") {
-      var resG = { status: "ERROR", mensaje: "Acción: " + action };
-      try {
+      action === "obtenerResumenDiarioPorCuenta" ||
+      action === "auditarIntegridadSaldos") {
+    var resG = { status: "ERROR", mensaje: "Acción: " + action };
+    try {
       if (action === "obtenerTasas") resG = obtenerTasasConfig();
       else if (action === "obtenerSaldos") resG = obtenerSaldosActuales();
       else if (action === "obtenerCuentas") resG = obtenerCuentas();
@@ -185,7 +191,7 @@ function manejarPeticionApi(action, payload) {
     return responderJSON(res);
   } catch (err) {
     return responderJSON({ status: "ERROR", mensaje: "Excepción POST: " + err.toString() });
-    } finally {
+  } finally {
     if (lock.hasLock()) lock.releaseLock();
   }
 }
@@ -219,18 +225,18 @@ function obtenerTasasConfig() {
     else if (clave === "BCV_SEED") tasas.BCV_SEED = valor;
   }
   var ratioMargen = 1.2487033;
-if (tasas.USDT_SEED && tasas.BCV_SEED && tasas.BCV_SEED > 0) {
-  ratioMargen = tasas.USDT_SEED / tasas.BCV_SEED;
-}
-return {
-  status: "SUCCESS", tasas: tasas,
-  tasaUSD: tasas.BCV, tasaUSDT: tasas.USDT,
-  comisionCredicard: tasas.COMISION_CREDICARD,
-  comisionBanco: tasas.COMISION_BANCO,
-  ratioMargen: ratioMargen,
-  usdtSeed: tasas.USDT_SEED || 0,
-  bcvSeed: tasas.BCV_SEED || 0
-};
+  if (tasas.USDT_SEED && tasas.BCV_SEED && tasas.BCV_SEED > 0) {
+    ratioMargen = tasas.USDT_SEED / tasas.BCV_SEED;
+  }
+  return {
+    status: "SUCCESS", tasas: tasas,
+    tasaUSD: tasas.BCV, tasaUSDT: tasas.USDT,
+    comisionCredicard: tasas.COMISION_CREDICARD,
+    comisionBanco: tasas.COMISION_BANCO,
+    ratioMargen: ratioMargen,
+    usdtSeed: tasas.USDT_SEED || 0,
+    bcvSeed: tasas.BCV_SEED || 0
+  };
 }
 
 function obtenerSaldosActuales() {
@@ -250,8 +256,7 @@ function obtenerSaldosActuales() {
       saldosMap[cuenta] = monto;
     }
   }
-  var respuesta = { status: "SUCCESS", saldos: saldosArray, saldosMap: saldosMap };
-  return respuesta;
+  return { status: "SUCCESS", saldos: saldosArray, saldosMap: saldosMap };
 }
 
 function obtenerCuentas() {
@@ -327,10 +332,10 @@ function obtenerHojaTasas(ss) {
 function obtenerTasa(fecha, fuente) {
   var fuenteNorm = (fuente || "BCV").toString().toUpperCase().trim();
   var fechaBusqueda = fecha ? fecha.toString().substring(0, 10) : Utilities.formatDate(new Date(), "America/Caracas", "yyyy-MM-dd");
-  
+
   var ss = obtenerSpreadsheet();
   var sheet = ss.getSheetByName("TASAS");
-  
+
   if (sheet) {
     var lastRow = sheet.getLastRow();
     if (lastRow >= 2) {
@@ -369,7 +374,7 @@ function obtenerTasa(fecha, fuente) {
     if (cfg && cfg.tasas && cfg.tasas.BCV && cfg.tasas.BCV > 0) return cfg.tasas.BCV;
     if (cfg && cfg.tasaUSD && cfg.tasaUSD > 0) return cfg.tasaUSD;
   } catch (e) {}
-  
+
   return 1.0;
 }
 
@@ -402,7 +407,6 @@ function actualizarTasas(payload) {
 
   var contador = 0;
 
-  // 1. Escribir en CONFIG (tasa actual para compatibilidad)
   if (sheetConfig) {
     var dataC = sheetConfig.getDataRange().getValues();
     for (var fuente in mapaTasas) {
@@ -426,14 +430,12 @@ function actualizarTasas(payload) {
     }
   }
 
-  // 2. Insertar SIEMPRE nueva fila en TASAS con timestamp
   for (var fFuente in mapaTasas) {
     var valorTasa = mapaTasas[fFuente];
     if (valorTasa <= 0) continue;
 
-    var monedaBase = "USD";
+    var monedaBase = fFuente === "EUR" ? "EUR" : "USD";
     var monedaCotizada = "BS";
-    if (fFuente === "EUR") monedaBase = "EUR";
 
     var tipoFuente = (payload.fuente || payload.FUENTE || fFuente).toString().toUpperCase();
     if (tipoFuente !== "MANUAL" && tipoFuente !== "BCV" && tipoFuente !== "USDT" && tipoFuente !== "USD_PARALELO" && tipoFuente !== "EUR") {
@@ -452,7 +454,6 @@ function actualizarTasas(payload) {
     contador++;
   }
 
-  // Guardar también en TASAS_HISTORICO por compatibilidad
   try {
     guardarTasaDelDia({
       BCV: mapaTasas["BCV"] || 0,
@@ -510,12 +511,9 @@ function backfillTasasHistoricas(payloadOrDryRun) {
     var fuente = moneda === "USDT" ? "USDT" : (moneda === "EUR" ? "EUR" : "BCV");
 
     var tasaEncontrada = 0;
-
-    // 1. Buscar en TASAS
     try {
       tasaEncontrada = obtenerTasa(fecha, fuente);
     } catch (e1) {
-      // 2. Fallback a TASAS_HISTORICO
       try {
         var tasaHist = obtenerTasaPorFecha(fecha);
         if (tasaHist) {
@@ -526,7 +524,6 @@ function backfillTasasHistoricas(payloadOrDryRun) {
       } catch (e2) {}
     }
 
-    // 3. Fallback a tasaUSD de la columna 10/K si ya venía en el registro legado
     if (tasaEncontrada <= 0 && row[10] && limpiarNumero(row[10]) > 0) {
       tasaEncontrada = limpiarNumero(row[10]);
     }
@@ -600,13 +597,7 @@ function guardarTasaDelDia(payload) {
   var data = lastRow >= 2 ? sheet.getRange(2, 1, lastRow - 1, 5).getValues() : [];
 
   for (var i = 0; i < data.length; i++) {
-    var fechaFila = "";
-    try {
-      var f = data[i][0];
-      if (f instanceof Date) fechaFila = Utilities.formatDate(f, "America/Caracas", "yyyy-MM-dd");
-      else fechaFila = f.toString().substring(0, 10);
-    } catch (e) { fechaFila = data[i][0].toString().substring(0, 10); }
-
+    var fechaFila = _normalizarFecha(data[i][0], "America/Caracas");
     if (fechaFila === fechaHoy) {
       sheet.getRange(i + 2, 1, 1, 5).setValues([[fechaHoy, bcv, usdt, eur, paralelo]]);
       return { status: "SUCCESS", mensaje: "Tasa del día actualizada", fecha: fechaHoy };
@@ -628,13 +619,7 @@ function obtenerTasasHistorico() {
   var data = sheet.getRange(2, 1, lastRow - 1, 5).getValues();
   var historico = [];
   for (var i = 0; i < data.length; i++) {
-    var fecha = "";
-    try {
-      var f = data[i][0];
-      if (f instanceof Date) fecha = Utilities.formatDate(f, "America/Caracas", "yyyy-MM-dd");
-      else fecha = f.toString().substring(0, 10);
-    } catch (e) { fecha = data[i][0].toString().substring(0, 10); }
-
+    var fecha = _normalizarFecha(data[i][0], "America/Caracas");
     historico.push({
       fecha: fecha,
       BCV: limpiarNumero(data[i][1]),
@@ -656,9 +641,7 @@ function obtenerTasaPorFecha(fecha) {
 
   var data = sheet.getRange(2, 1, lastRow - 1, 5).getValues();
   for (var i = 0; i < data.length; i++) {
-    // ESTA ES LA MAGIA: Convierte "27/10/2026" a "2026-10-27" para poder compararlo
-    var fechaFila = _normalizarFecha(data[i][0], "America/Caracas"); 
-    
+    var fechaFila = _normalizarFecha(data[i][0], "America/Caracas");
     if (fechaFila === fecha) {
       return {
         fecha: fecha,
@@ -670,30 +653,6 @@ function obtenerTasaPorFecha(fecha) {
     }
   }
   return null;
-}
-
-function _r2(num) {
-  var val = limpiarNumero(num);
-  return Math.round((val + Number.EPSILON) * 100) / 100;
-}
-
-function obtenerTasa(fecha, fuente) {
-  var fuenteNorm = (fuente || "BCV").toString().toUpperCase().trim();
-  var fechaNorm = fecha ? fecha.toString().substring(0, 10) : "";
-  if (fechaNorm) {
-    try {
-      var tf = obtenerTasaPorFecha(fechaNorm);
-      if (tf && tf[fuenteNorm] && tf[fuenteNorm] > 0) return tf[fuenteNorm];
-      if (tf && tf.BCV && tf.BCV > 0) return tf.BCV;
-    } catch (e) {}
-  }
-  try {
-    var cfg = obtenerTasasConfig();
-    if (cfg && cfg.tasas && cfg.tasas[fuenteNorm] && cfg.tasas[fuenteNorm] > 0) return cfg.tasas[fuenteNorm];
-    if (cfg && cfg.tasas && cfg.tasas.BCV && cfg.tasas.BCV > 0) return cfg.tasas.BCV;
-    if (cfg && cfg.tasaUSD && cfg.tasaUSD > 0) return cfg.tasaUSD;
-  } catch (e) {}
-  return 1.0;
 }
 
 function buscarCuenta(nombreCuenta) {
@@ -757,25 +716,25 @@ function buscarTrabajadorCompleto(params) {
   var busqueda = "";
   if (params) busqueda = (params.cedula || params.ci || params.id || params.busqueda || "").toString().trim().toUpperCase();
   if (busqueda === "" && typeof params === "string") busqueda = params.trim().toUpperCase();
-  
+
   var ss = obtenerSpreadsheet();
   var sheet = ss.getSheetByName("NOMINA_PERSONAL") || ss.getSheetByName("TRABAJADORES") || ss.getSheetByName("PERSONAL");
   if (!sheet) return { status: "ERROR", encontrado: false, mensaje: "No existe pestaña de trabajadores" };
-  
+
   var data = sheet.getDataRange().getValues();
   var cleanBusquedaNum = busqueda.replace(/[^0-9]/g, "");
   var resultados = [];
-  
+
   for (var i = 1; i < data.length; i++) {
     var row = data[i];
     var cedulaFila = (row[2] || row[0] || "").toString().trim();
     var nombreFila = (row[1] || "").toString().trim().toUpperCase();
     var cleanCedulaFila = cedulaFila.replace(/[^0-9]/g, "");
-    
+
     var coincide = false;
     if (cleanBusquedaNum !== "" && cleanCedulaFila === cleanBusquedaNum) coincide = true;
     else if (busqueda !== "" && nombreFila.indexOf(busqueda) !== -1) coincide = true;
-    
+
     if (coincide) {
       var fechaIng = "2026-01-01";
       if (row[4]) {
@@ -789,16 +748,16 @@ function buscarTrabajadorCompleto(params) {
       var itemTrabajador = {
         status: "SUCCESS", encontrado: true,
         nombre: row[1] ? row[1].toString() : "Sin Nombre",
-        cedula: cedulaFila, 
+        cedula: cedulaFila,
         cargo: row[3] ? row[3].toString() : "",
         fechaIngreso: fechaIng,
-        sueldoBase: limpiarNumero(row[5]), 
+        sueldoBase: limpiarNumero(row[5]),
         ayudaFamiliar: limpiarNumero(row[6]),
-        frecuencia: row[7] ? row[7].toString() : "", 
+        frecuencia: row[7] ? row[7].toString() : "",
         estado: row[8] ? row[8].toString() : "",
-        deudaPendiente: limpiarNumero(row[9] || 0), 
+        deudaPendiente: limpiarNumero(row[9] || 0),
         bonoAlimenticio: limpiarNumero(row[10] || 0),
-        fechaEgreso: row[11] ? row[11].toString().substring(0, 10) : "", 
+        fechaEgreso: row[11] ? row[11].toString().substring(0, 10) : "",
         adicionales: adicionales
       };
       resultados.push(itemTrabajador);
@@ -846,12 +805,7 @@ function obtenerConsultasConFecha(params) {
       var idTx = row[0] ? row[0].toString().trim().toUpperCase() : "";
       if (idTx.indexOf("TX-") !== 0) continue;
 
-      var f = "";
-      try {
-        var valFecha = row[1];
-        if (valFecha instanceof Date) f = Utilities.formatDate(valFecha, tz, "yyyy-MM-dd");
-        else f = valFecha.toString().substring(0, 10);
-      } catch (err) { f = row[1].toString().substring(0, 10); }
+      var f = _normalizarFecha(row[1], tz);
 
       var enRango = false;
       if (fechaDesde === "" && fechaHasta === "") enRango = true;
@@ -885,20 +839,21 @@ function obtenerConsultasConFecha(params) {
         };
         movimientos.push(mov);
 
+        var montoEqBs = montoBsVal > 0 ? montoBsVal : monto;
         if ((tipo.indexOf("EGRESO") !== -1 || tipo.indexOf("GASTO") !== -1 || tipo.indexOf("CARGO") !== -1) && categoria !== "PRESTAMO_TRABAJADOR" && categoria !== "PRESTAMO" && tipo !== "PRESTAMO") {
-          totalEgresos += monto; gastos.push(mov);
+          totalEgresos += montoEqBs; gastos.push(mov);
         } else if (tipo.indexOf("NOMINA") !== -1 || tipo.indexOf("PAGO_NOMINA") !== -1 || tipo.indexOf("LIQUIDACION") !== -1) {
-          totalNomina += monto; gastos.push(mov);
+          totalNomina += montoEqBs; gastos.push(mov);
         } else if (tipo.indexOf("VENTA") !== -1 || tipo.indexOf("CIERRE") !== -1) {
           totalVentas += montoNeto;
         }
         if (comision > 0) totalComisiones += comision;
         if (categoria !== "") {
           if (!resumenCat[categoria]) resumenCat[categoria] = 0;
-          resumenCat[categoria] += monto;
+          resumenCat[categoria] += montoEqBs;
         }
         if (!resumenTipo[tipo]) resumenTipo[tipo] = 0;
-        resumenTipo[tipo] += monto;
+        resumenTipo[tipo] += montoEqBs;
       }
     }
   }
@@ -982,6 +937,7 @@ function guardarDiferenciaCambiaria(idCierre, fechaCierre, montoBs) {
 // ============================================================================
 // 6. CIERRE DE JORNADA
 // ============================================================================
+
 function registrarCierreJornada(payload) {
   var ss = obtenerSpreadsheet();
   var sheetHistorial = ss.getSheetByName("HISTORIAL");
@@ -1000,55 +956,35 @@ function registrarCierreJornada(payload) {
     } catch (e) {}
   }
   var fechaOp = Utilities.formatDate(fechaCierre, "America/Caracas", "yyyy-MM-dd");
-  
-  // ===== CANDADO ANTI-DUPLICIDAD DE CIERRES =====
-  // NOTA: Si estás probando y te da error de "ya existe", borra la fila en HISTORIAL e HISTORIAL_CIERRES.
+
+  // Candado anti-duplicidad de cierres
   var histCheckCierre = sheetHistorial.getDataRange().getValues();
   for (var hc2 = 1; hc2 < histCheckCierre.length; hc2++) {
     var tipoHC2 = (histCheckCierre[hc2][2] || "").toString().toUpperCase();
     var fechaHC2 = _normalizarFecha(histCheckCierre[hc2][1], "America/Caracas");
-    
-    if (fechaHC2 === fechaOp && tipoHC2.indexOf("CIERRE") === 0) {
-      return { 
-        status: "ERROR", 
-        mensaje: "Ya existe un cierre registrado para la fecha " + fechaOp + ". No se puede duplicar." 
-      };
-    }
-  }
-  // ===== FIN CANDADO =====
 
-  // === AUTO-CÁLCULO DE GASTOS Y PRÉSTAMOS DESDE LA VENTA DEL DÍA ===
-  var totalVentaDiaUsado = 0;
-  var histCheck = sheetHistorial.getDataRange().getValues();
-  for (var hc = 1; hc < histCheck.length; hc++) {
-    var rowHC = histCheck[hc];
-    var fechaHC = _normalizarFecha(rowHC[1], "America/Caracas");
-    var origenHC = (rowHC[14] || "ACUMULADO").toString().toUpperCase();
-    
-    if (fechaHC === fechaOp && origenHC === "VENTA_DIA") {
-      var tipoHC = (rowHC[2] || "").toString().toUpperCase();
-      if (tipoHC.indexOf("EGRESO") !== -1 || tipoHC.indexOf("PRESTAMO") !== -1 || tipoHC.indexOf("GASTO") !== -1) {
-        var montoHC = limpiarNumero(rowHC[5]);
-        totalVentaDiaUsado += montoHC;
-      }
+    if (fechaHC2 === fechaOp && tipoHC2.indexOf("CIERRE") === 0) {
+      return {
+        status: "ERROR",
+        mensaje: "Ya existe un cierre registrado para la fecha " + fechaOp + ". No se puede duplicar."
+      };
     }
   }
 
   var tasaBCV = _r2(limpiarNumero(payload.tasaUSD || payload.tasaBCV || obtenerTasa(fechaOp, "BCV")));
   var tasaUSDT = _r2(limpiarNumero(payload.tasaUSDT || obtenerTasa(fechaOp, "USDT")));
 
-  // === IDEMPOTENCIA ===
+  // Idempotencia
   var idempotenciaKey = (payload.idempotenciaKey || "").toString().trim();
   if (idempotenciaKey !== "") {
-    var histCheck = sheetHistorial.getDataRange().getValues();
-    var inicioBusqueda = histCheck.length > 100 ? histCheck.length - 100 : 1;
-    for (var hi = inicioBusqueda; hi < histCheck.length; hi++) {
-      var conceptoFila = histCheck[hi][9] ? histCheck[hi][9].toString() : "";
+    var inicioBusqueda = histCheckCierre.length > 100 ? histCheckCierre.length - 100 : 1;
+    for (var hi = inicioBusqueda; hi < histCheckCierre.length; hi++) {
+      var conceptoFila = histCheckCierre[hi][9] ? histCheckCierre[hi][9].toString() : "";
       var sufijoKey = "IDEMP:" + idempotenciaKey;
       if (conceptoFila.indexOf(sufijoKey) !== -1) {
         return {
           status: "SUCCESS", exito: true,
-          idTx: histCheck[hi][0].toString(),
+          idTx: histCheckCierre[hi][0].toString(),
           mensaje: "Cierre ya registrado (idempotencia)",
           duplicado: true
         };
@@ -1162,20 +1098,22 @@ function registrarCierreJornada(payload) {
     actualizarSaldoEnHojaSaldos(sheetSaldos, it.cuenta, totalCuenta, true);
 
     var tasaItem = it.moneda === "USDT" ? tasaUSDT : (it.moneda === "USD" ? tasaBCV : 1.0);
+    var fuenteItem = it.moneda === "USDT" ? "USDT" : "BCV";
     var equivBsItem = (it.moneda === "BS") ? (it.punto + it.pagoMovil) : _r2((it.punto + it.pagoMovil) * tasaItem);
     totalEquivalenteBs = _r2(totalEquivalenteBs + equivBsItem);
 
     if (it.punto > 0) {
       var idTxPos = "TX-" + Math.floor(Math.random() * 900000000 + 100000000);
       var montoBsPos = (it.moneda === "BS") ? netoPunto : _r2(netoPunto * tasaItem);
+      var comBsPos = (it.moneda === "BS") ? comision : _r2(comision * tasaItem);
       filasHistorial.push([
         idTxPos, fechaCierre, "CIERRE_POS", "Cierre Jornada", it.cuenta,
-        netoPunto, it.moneda, montoBsPos, comision,
+        netoPunto, it.moneda, montoBsPos, comBsPos,
         "CIERRE POS - " + it.cuenta + " | Bruto: " + it.punto.toFixed(2) + ", Com: " + comision.toFixed(2) + ", Neto: " + netoPunto.toFixed(2) + marcaIdemp,
         tasaBCV, tasaUSDT,
         "VENTAS",
         "S", "ACUMULADO", idCierre,
-        tasaBCV, "BCV", montoBsPos
+        tasaItem, fuenteItem, montoBsPos
       ]);
     }
 
@@ -1188,7 +1126,7 @@ function registrarCierreJornada(payload) {
         "CIERRE PAGO MÓVIL - " + it.cuenta + " | Monto: " + it.pagoMovil.toFixed(2) + marcaIdemp,
         tasaBCV, tasaUSDT, "VENTAS",
         "S", "ACUMULADO", idCierre,
-        tasaBCV, "BCV", equivPm
+        tasaItem, fuenteItem, equivPm
       ]);
     }
 
@@ -1202,12 +1140,8 @@ function registrarCierreJornada(payload) {
 
   var fechaHoy = Utilities.formatDate(new Date(), "America/Caracas", "yyyy-MM-dd");
   var ventaTotal = _r2(limpiarNumero(payload.ventaTotal !== undefined ? payload.ventaTotal : (payload.ventaEsperadaBs || payload.ventaTotalBs || 0)));
-  var distribuido = _r2(limpiarNumero(payload.distribuido !== undefined ? payload.distribuido : totalNeto));
-  var comisiones = _r2(limpiarNumero(payload.comisiones !== undefined ? payload.comisiones : totalComisiones));
-  var gastos = _r2(limpiarNumero(payload.gastos || 0));
-  var prestamos = _r2(limpiarNumero(payload.prestamos || 0));
 
-  // === PROCESAR GASTOS Y PRÉSTAMOS DESDE EL CIERRE ===
+  // Procesar gastos y préstamos desde el cierre
   if (payload.gastosVenta && Array.isArray(payload.gastosVenta)) {
     var sheetTrab = ss.getSheetByName("NOMINA_PERSONAL");
     var dataT = sheetTrab ? sheetTrab.getDataRange().getValues() : [];
@@ -1217,33 +1151,34 @@ function registrarCierreJornada(payload) {
       var montoGasto = limpiarNumero(gasto.monto || 0);
       if (montoGasto <= 0) continue;
 
-        var cuentaGasto = gasto.cuenta || "Caja Efectivo Bs";
-        var catGasto = gasto.categoria || "OPERATIVO";
-        var origenF = gasto.afectaCuadre ? "VENTA_DIA" : "ACUMULADO";
-        var idTxGasto = "TX-" + Math.floor(Math.random() * 900000000 + 100000000);
+      var cuentaGasto = gasto.cuenta || "Caja Efectivo Bs";
+      var catGasto = gasto.categoria || "OPERATIVO";
+      var origenF = gasto.afectaCuadre ? "VENTA_DIA" : "ACUMULADO";
+      var idTxGasto = "TX-" + Math.floor(Math.random() * 900000000 + 100000000);
 
-        // CANDADO DE SEGURIDAD: Si el nombre es un número o dice "Gastos", lo mandamos a Caja Efectivo Bs.
-        if (!isNaN(cuentaGasto) || cuentaGasto.toString().toUpperCase().includes("GASTO") || cuentaGasto.toString().trim() === "") {
-            cuentaGasto = "Caja Efectivo Bs";
-        }
-      
-      var conGasto = gasto.concepto || "Gasto del cierre";
-      if (catGasto === "PRESTAMO_TRABAJADOR" && gasto.cedula) {
-         conGasto += " · (V-" + gasto.cedula + ")";
+      if (!isNaN(cuentaGasto) || cuentaGasto.toString().toUpperCase().indexOf("GASTO") !== -1 || cuentaGasto.toString().trim() === "") {
+        cuentaGasto = "Caja Efectivo Bs";
       }
 
-      // 1. Guardar en HISTORIAL
+      var conGasto = gasto.concepto || "Gasto del cierre";
+      if (catGasto === "PRESTAMO_TRABAJADOR" && gasto.cedula) {
+        conGasto += " · (V-" + gasto.cedula + ")";
+      }
+
+      var monedaGasto = monedaDeCuenta(cuentaGasto);
+      var tasaGasto = monedaGasto === "USDT" ? tasaUSDT : (monedaGasto === "USD" ? tasaBCV : 1.0);
+      var fuenteGasto = monedaGasto === "USDT" ? "USDT" : "BCV";
+      var montoNativoGasto = (monedaGasto === "BS") ? _r2(montoGasto) : _r2(montoGasto / tasaGasto);
+
       sheetHistorial.appendRow([
         idTxGasto, fechaCierre, "EGRESO", cuentaGasto, catGasto,
-        montoGasto, "BS", montoGasto, 0, conGasto,
+        montoNativoGasto, monedaGasto, _r2(montoGasto), 0, conGasto,
         tasaBCV, tasaUSDT, catGasto, "N", origenF, idCierre,
-        tasaBCV, "BCV", montoGasto
+        tasaGasto, fuenteGasto, _r2(montoGasto)
       ]);
 
-      // 2. Restar el saldo de la cuenta
-      actualizarSaldoEnHojaSaldos(sheetSaldos, cuentaGasto, montoGasto, false);
+      actualizarSaldoEnHojaSaldos(sheetSaldos, cuentaGasto, montoNativoGasto, false);
 
-      // 3. Si es préstamo, sumar deuda
       if (catGasto === "PRESTAMO_TRABAJADOR" && gasto.cedula) {
         var cedulaClean = gasto.cedula.toString().replace(/[^0-9]/g, "");
         var montoUSD = tasaBCV > 0 ? _r2(montoGasto / tasaBCV) : 0;
@@ -1260,18 +1195,14 @@ function registrarCierreJornada(payload) {
       }
     }
   }
-  // === FIN GASTOS Y PRÉSTAMOS ===
 
-// CANDADO DIRECTOR TÉCNICO: Respetar la verdad absoluta de Flutter
-var descuadreFlutter = _r2(limpiarNumero(payload.descuadreBs !== undefined ? payload.descuadreBs : (payload.descuadre || 0)));
+  var descuadreFlutter = _r2(limpiarNumero(payload.descuadreBs !== undefined ? payload.descuadreBs : (payload.descuadre || 0)));
+  if (Math.abs(descuadreFlutter) <= 50.00) {
+    descuadreFlutter = 0.00;
+  }
 
-// Tolerancia estricta: Si está entre 0.01 y 50.00 Bs, se asume Cuadre Perfecto (0)
-if (Math.abs(descuadreFlutter) <= 50.00) {
-  descuadreFlutter = 0.00; 
-}
-
-var descuadreBs = descuadreFlutter;
-var estadoCierre = descuadreBs < 0 ? "FALTANTE" : "CERRADO";
+  var descuadreBs = descuadreFlutter;
+  var estadoCierre = descuadreBs < 0 ? "FALTANTE" : "CERRADO";
 
   if (sheetCierres) {
     var totalCobradoUSD = tasaBCV > 0 ? _r2(totalEquivalenteBs / tasaBCV) : 0;
@@ -1289,26 +1220,19 @@ var estadoCierre = descuadreBs < 0 ? "FALTANTE" : "CERRADO";
     ]);
   }
 
-  // ===== FALTANTE / SOBRANTE AUTOMÁTICO (CORREGIDO - NO AFECTA SALDOS) =====
   if (Math.abs(descuadreBs) > 50.00) {
     var esFaltante = descuadreBs < 0;
     var montoAuto = Math.abs(descuadreBs);
-    
-    // Nombres para la Auditoría Forense
-    var cuentaAuditoria = "SISTEMA_AUDITORIA";
-    var tipoOperacionAudit = "OBSERVACION";
     var categoriaAudit = esFaltante ? "FALTANTE_CIERRE" : "SOBRANTE_CIERRE";
-    
     var observacion = (payload.observacion || "").toString().trim();
     if (observacion === "") observacion = esFaltante ? "Faltante no justificado" : "Sobrante no justificado";
 
     var idTxAuto = "TX-AUDIT-" + Math.floor(Math.random() * 900000000 + 100000000);
     var conceptoAuto = "AUDITORÍA: " + categoriaAudit.replace("_", " ") + " de " + montoAuto.toFixed(2) + " Bs (Cierre " + idCierre + ") | Motivo: " + observacion + " | NO AFECTA SALDO";
 
-    // Registro forense con monto 0 para NO alterar SALDOS
     sheetHistorial.appendRow([
-      idTxAuto, fechaCierre, tipoOperacionAudit, cuentaAuditoria, "AJUSTE_CIERRE",
-      0, "BS", 0, 0, 
+      idTxAuto, fechaCierre, "OBSERVACION", "SISTEMA_AUDITORIA", "AJUSTE_CIERRE",
+      0, "BS", 0, 0,
       conceptoAuto,
       tasaBCV, tasaUSDT, categoriaAudit, "N", "ACUMULADO", idCierre,
       tasaBCV, "BCV", 0
@@ -1325,8 +1249,9 @@ var estadoCierre = descuadreBs < 0 ? "FALTANTE" : "CERRADO";
     totalNeto: totalNeto, totalComisiones: totalComisiones
   };
 }
+
 // ============================================================================
-// 7. RESTO DE FUNCIONES
+// 7. SALDOS, AUDITORÍA Y CONCILIACIÓN
 // ============================================================================
 
 function actualizarSaldoEnHojaSaldos(param1, param2, param3, param4) {
@@ -1346,8 +1271,8 @@ function actualizarSaldoEnHojaSaldos(param1, param2, param3, param4) {
   }
 
   if (!sheetSaldos) {
-    var ss = obtenerSpreadsheet();
-    sheetSaldos = ss.getSheetByName("SALDOS");
+    var ss2 = obtenerSpreadsheet();
+    sheetSaldos = ss2.getSheetByName("SALDOS");
   }
   if (!sheetSaldos) throw new Error("Hoja SALDOS no encontrada");
 
@@ -1375,7 +1300,6 @@ function actualizarSaldoEnHojaSaldos(param1, param2, param3, param4) {
   if (targetRow !== -1) {
     sheetSaldos.getRange(targetRow, 2).setValue(nuevoSaldo);
   } else {
-    // CANDADO DE SEGURIDAD: Si la cuenta no existe, lanza error y NO la crea.
     throw new Error("La cuenta '" + cuentaId + "' no existe en la hoja SALDOS. Operación abortada para no crear fantasmas.");
   }
 
@@ -1414,8 +1338,13 @@ function _obtenerCuentasDeMovimiento(mov) {
 
   if (tipo.indexOf("GASTO") === 0 || tipo.indexOf("EGRESO") === 0 || tipo.indexOf("CARGO") === 0 || tipo.indexOf("FALTANTE") === 0 || tipo.indexOf("PAGO_NOMINA") === 0 || tipo.indexOf("LIQUIDACION") === 0 || tipo.indexOf("PRESTAMO") === 0) {
     var montoTotal = _r2(mov.monto);
+    var comisionTotal = _r2(mov.comision || 0);
     if (mov.origen && mov.origen !== "VARIAS" && mov.origen !== "Gastos Bancarios") {
-      deltas.push({ cuenta: mov.origen, delta: -montoTotal });
+      var ctaInfo = buscarCuenta(mov.origen);
+      var comApl = comisionTotal;
+      if (ctaInfo.moneda === "USD" && mov.tasaUSD > 0) comApl = comApl / mov.tasaUSD;
+      else if (ctaInfo.moneda === "USDT" && mov.tasaUSDT > 0) comApl = comApl / mov.tasaUSDT;
+      deltas.push({ cuenta: mov.origen, delta: -_r2(montoTotal + comApl) });
     }
     if (tipo.indexOf("GASTO") === 0 && mov.origen === "Gastos Bancarios") {
       deltas.push({ cuenta: "Gastos Bancarios", delta: +montoTotal });
@@ -1437,7 +1366,15 @@ function _obtenerCuentasDeMovimiento(mov) {
 
     var enviado = matchE ? _r2(limpiarNumero(matchE[1])) : _r2(mov.monto);
     var recibido = matchR ? _r2(limpiarNumero(matchR[1])) : _r2(mov.montoNeto > 0 ? mov.montoNeto : mov.monto);
-    var comision = matchC ? _r2(limpiarNumero(matchC[1])) : _r2(mov.comision || 0);
+    var comision = 0;
+    if (matchC) {
+      comision = _r2(limpiarNumero(matchC[1]));
+    } else if (mov.comision > 0) {
+      var ctaOrigInfo = buscarCuenta(mov.origen);
+      comision = _r2(mov.comision);
+      if (ctaOrigInfo.moneda === "USD" && mov.tasaUSD > 0) comision = _r2(comision / mov.tasaUSD);
+      else if (ctaOrigInfo.moneda === "USDT" && mov.tasaUSDT > 0) comision = _r2(comision / mov.tasaUSDT);
+    }
 
     if (mov.origen) deltas.push({ cuenta: mov.origen, delta: -_r2(enviado + comision) });
     if (mov.destino) deltas.push({ cuenta: mov.destino, delta: +recibido });
@@ -1479,9 +1416,11 @@ function auditarIntegridadSaldos(dryRun) {
     for (var j = 0; j < dataH.length; j++) {
       var row = dataH[j];
       var idTx = row[0] ? row[0].toString().trim().toUpperCase() : "";
-      if (idTx.indexOf("TX-") !== 0) continue;
+      if (idTx.indexOf("TX-") !== 0 || idTx.indexOf("TX-AUDIT-") === 0) continue;
 
       var tipo = row[2] ? row[2].toString().toUpperCase() : "";
+      if (tipo === "OBSERVACION") continue;
+
       var origen = row[3] ? row[3].toString().trim() : "";
       var destino = row[4] ? row[4].toString().trim() : "";
       var monto = _r2(limpiarNumero(row[5]));
@@ -1564,12 +1503,137 @@ function auditarIntegridadSaldos(dryRun) {
   return reporte;
 }
 
+function _normalizarMonedaConciliacion(monedaRaw) {
+  var m = (monedaRaw || "BS").toString().toUpperCase().trim();
+  if (m === "$" || m === "USD" || m === "DOLAR" || m === "DÓLAR") return "USD";
+  if (m === "₮" || m === "USDT") return "USDT";
+  if (m === "€" || m === "EUR") return "EUR";
+  return "BS";
+}
+
+function _getConfigConciliacion() {
+  var props = PropertiesService.getScriptProperties();
+  return {
+    cap: parseFloat(props.getProperty("CONCILIACION_UMBRAL_TOPE") || "10000"),
+    revision: parseFloat(props.getProperty("CONCILIACION_UMBRAL_REVISION") || "1000")
+  };
+}
+
+function _calcularUmbralEfectivo(saldoSistemaBs) {
+  var cfg = _getConfigConciliacion();
+  var umbralAbs = 50.0;
+  var umbralRel = Math.abs(saldoSistemaBs) * 0.001;
+  return Math.min(Math.max(umbralAbs, umbralRel), cfg.cap);
+}
+
+function _clasificarDiferencias(diferencias, monedas, tasaUSD, tasaUSDT) {
+  var cfg = _getConfigConciliacion();
+  var autoAjustables = [];
+  var incidentes = [];
+
+  for (var i = 0; i < diferencias.length; i++) {
+    var d = diferencias[i];
+    var monRaw = monedas[d.cuenta] || monedaDeCuenta(d.cuenta) || "BS";
+    var monIso = _normalizarMonedaConciliacion(monRaw);
+    var tasaConv = 1;
+    if (monIso === "USD" && tasaUSD > 0) tasaConv = tasaUSD;
+    else if (monIso === "USDT" && tasaUSDT > 0) tasaConv = tasaUSDT;
+
+    var saldoSistemaBs = Math.abs(d.enSistema) * tasaConv;
+    var diffBs = Math.abs(d.diferencia) * tasaConv;
+    var umbralEfectivoBs = _calcularUmbralEfectivo(saldoSistemaBs);
+
+    var item = {
+      cuenta: d.cuenta,
+      enSistema: d.enSistema,
+      enReal: d.enReal,
+      diferencia: d.diferencia,
+      moneda: monIso,
+      diffBs: diffBs,
+      umbralEfectivoBs: umbralEfectivoBs,
+      requiereRevision: diffBs > cfg.revision
+    };
+
+    if (diffBs <= umbralEfectivoBs) {
+      autoAjustables.push(item);
+    } else {
+      incidentes.push(item);
+    }
+  }
+  return { autoAjustables: autoAjustables, incidentes: incidentes };
+}
+
+function _conciliacionYaProcesada(idempotenciaKey) {
+  if (!idempotenciaKey) return null;
+  var ss = obtenerSpreadsheet();
+  var sheet = ss.getSheetByName("AUDIT_LOG");
+  if (!sheet) return null;
+  var lastRow = sheet.getLastRow();
+  if (lastRow < 2) return null;
+
+  var data = sheet.getRange(2, 1, lastRow - 1, 10).getValues();
+  for (var i = 0; i < data.length; i++) {
+    var keyFila = data[i][2] ? data[i][2].toString().trim() : "";
+    if (keyFila !== idempotenciaKey) continue;
+    var accion = data[i][1] ? data[i][1].toString() : "";
+    if (accion.indexOf("CONCILIACION") === -1 && accion.indexOf("AUTO_AJUSTE") === -1) continue;
+    return {
+      accion: accion,
+      estado: data[i][8] ? data[i][8].toString() : "",
+      cuenta: data[i][7] ? data[i][7].toString() : "",
+      montoDiff: data[i][6] || 0,
+      moneda: data[i][9] ? data[i][9].toString() : ""
+    };
+  }
+  return null;
+}
+
+function _registrarIncidenteAUDIT(incidente, idempotenciaKey) {
+  try {
+    var ss = obtenerSpreadsheet();
+    var sheet = ss.getSheetByName("AUDIT_LOG");
+    if (!sheet) return;
+    sheet.appendRow([
+      new Date(),
+      "INCIDENTE_CONCILIACION",
+      idempotenciaKey,
+      "", "",
+      "Diferencia " + incidente.diferencia.toFixed(2) + " " + incidente.moneda +
+        " excede umbral " + incidente.umbralEfectivoBs.toFixed(2) + " Bs",
+      incidente.diferencia,
+      incidente.cuenta,
+      "INCIDENTE_PENDIENTE",
+      incidente.moneda
+    ]);
+  } catch (e) { Logger.log("Error AUDIT_LOG incidente: " + e); }
+}
+
+function _registrarAutoAjusteAUDIT(auto, idempotenciaKey, idTx) {
+  try {
+    var ss = obtenerSpreadsheet();
+    var sheet = ss.getSheetByName("AUDIT_LOG");
+    if (!sheet) return;
+    var estado = auto.requiereRevision ? "AUTO_AJUSTADO_REVISAR" : "AUTO_AJUSTADO";
+    sheet.appendRow([
+      new Date(),
+      "AUTO_AJUSTE_CONCILIACION",
+      idempotenciaKey,
+      idTx, "",
+      "Diferencia " + auto.diferencia.toFixed(2) + " " + auto.moneda +
+        " dentro de umbral " + auto.umbralEfectivoBs.toFixed(2) + " Bs",
+      auto.diferencia,
+      auto.cuenta,
+      estado,
+      auto.moneda
+    ]);
+  } catch (e) { Logger.log("Error AUDIT_LOG auto-ajuste: " + e); }
+}
+
 function actualizarSaldosYTasas(payload) {
   var ss = obtenerSpreadsheet();
   var resultado = { status: "SUCCESS", actualizados: { tasas: 0, saldos: 0 } };
   var key = (payload.idempotenciaKey || "").toString().trim();
 
-  // === IDEMPOTENCIA DE CONCILIACIÓN (B21) ===
   if (key !== "") {
     var prev = _conciliacionYaProcesada(key);
     if (prev) {
@@ -1582,10 +1646,12 @@ function actualizarSaldosYTasas(payload) {
     }
   }
 
-  // === PASO 1: Detectar y clasificar diferencias ===
   var autoAjustables = [];
   var incidentes = [];
   var TOLERANCIA_DETECCION = 0.01;
+  var fechaHoy = Utilities.formatDate(new Date(), "America/Caracas", "yyyy-MM-dd");
+  var tasaUSD = limpiarNumero(payload.tasaUSD || obtenerTasa(fechaHoy, "BCV"));
+  var tasaUSDT = limpiarNumero(payload.tasaUSDT || obtenerTasa(fechaHoy, "USDT"));
 
   if (payload.saldos && typeof payload.saldos === "object") {
     var sheetSaldos = ss.getSheetByName("SALDOS");
@@ -1593,8 +1659,6 @@ function actualizarSaldosYTasas(payload) {
 
     var dataS = sheetSaldos.getDataRange().getValues();
     var monedas = payload.monedas || {};
-    var tasaUSD = limpiarNumero(payload.tasaUSD || 0);
-    var tasaUSDT = limpiarNumero(payload.tasaUSDT || 0);
     var diferenciasRaw = [];
 
     for (var nombreCuenta in payload.saldos) {
@@ -1607,8 +1671,7 @@ function actualizarSaldosYTasas(payload) {
           break;
         }
       }
-      
-      // B20: BLINDAJE — cuenta inexistente → ERROR explícito. No se crea.
+
       if (montoActual === null) {
         return {
           status: "ERROR",
@@ -1616,7 +1679,7 @@ function actualizarSaldosYTasas(payload) {
             "'. El modal de conciliación no crea cuentas nuevas."
         };
       }
-      
+
       var dif = montoNuevo - montoActual;
       if (Math.abs(dif) > TOLERANCIA_DETECCION) {
         diferenciasRaw.push({
@@ -1625,13 +1688,12 @@ function actualizarSaldosYTasas(payload) {
         });
       }
     }
-    
+
     var clasif = _clasificarDiferencias(diferenciasRaw, monedas, tasaUSD, tasaUSDT);
     autoAjustables = clasif.autoAjustables;
     incidentes = clasif.incidentes;
   }
 
-  // === PASO 2: Decisión transaccional (#3) ===
   if (incidentes.length > 0) {
     for (var k = 0; k < incidentes.length; k++) {
       _registrarIncidenteAUDIT(incidentes[k], key);
@@ -1647,33 +1709,35 @@ function actualizarSaldosYTasas(payload) {
     };
   }
 
-  // === PASO 3: Aplicar auto-ajustes (#4 simétrico) ===
   var autoAjustesAplicados = [];
-  var tasaUSD = limpiarNumero(payload.tasaUSD || 0);
-  var tasaUSDT = limpiarNumero(payload.tasaUSDT || 0);
-  
+
   if (autoAjustables.length > 0) {
     var sheetHistorial = ss.getSheetByName("HISTORIAL");
     if (!sheetHistorial) return { status: "ERROR", mensaje: "No existe HISTORIAL" };
     var fechaTx = new Date();
-    
+
     for (var a = 0; a < autoAjustables.length; a++) {
       var aut = autoAjustables[a];
       var idTxAjuste = "TX-AJ-" + Math.floor(Math.random() * 900000000 + 100000000);
       var tipoOp = aut.diferencia < 0 ? "EGRESO" : "INGRESO";
-      var montoAbs = Math.abs(aut.diferencia);
-      var montoBsEq = montoAbs * (aut.moneda === "$" ? tasaUSD : aut.moneda === "₮" ? tasaUSDT : 1);
-      
+      var origenAjuste = aut.diferencia < 0 ? aut.cuenta : "AJUSTE_CONCILIACION";
+      var destinoAjuste = aut.diferencia < 0 ? "AJUSTE_CONCILIACION" : aut.cuenta;
+      var montoAbs = _r2(Math.abs(aut.diferencia));
+      var tasaAp = aut.moneda === "USD" ? tasaUSD : (aut.moneda === "USDT" ? tasaUSDT : 1);
+      var fuenteAp = aut.moneda === "USDT" ? "USDT" : "BCV";
+      var montoBsEq = _r2(montoAbs * tasaAp);
+      var sufijoKey = key !== "" ? " | IDEMP:" + key + "_" + aut.cuenta : "";
+
+      // Mantiene estrictamente las 19 columnas base de HISTORIAL
       sheetHistorial.appendRow([
-        idTxAjuste, fechaTx, tipoOp, aut.cuenta, "AJUSTE_CONCILIACION",
-        montoAbs, aut.moneda, montoAbs, 0,
+        idTxAjuste, fechaTx, tipoOp, origenAjuste, destinoAjuste,
+        montoAbs, aut.moneda, montoBsEq, 0,
         "Auto-ajuste conciliación: diff " + aut.diferencia.toFixed(2) + " " +
-          aut.moneda + " (umbral " + aut.umbralEfectivoBs.toFixed(2) + " Bs)",
+          aut.moneda + " (umbral " + aut.umbralEfectivoBs.toFixed(2) + " Bs)" + sufijoKey,
         tasaUSD, tasaUSDT, "AJUSTE_CONCILIACION", "N", "ACUMULADO", "",
-        tasaUSD, "BCV", montoBsEq,
-        key + "_" + aut.cuenta
+        tasaAp, fuenteAp, montoBsEq
       ]);
-      
+
       _registrarAutoAjusteAUDIT(aut, key, idTxAjuste);
       autoAjustesAplicados.push({
         cuenta: aut.cuenta, diferencia: aut.diferencia,
@@ -1682,7 +1746,6 @@ function actualizarSaldosYTasas(payload) {
     }
   }
 
-  // === PASO 4: Aplicar saldos ===
   if (payload.saldos && typeof payload.saldos === "object") {
     var sheetSaldos2 = ss.getSheetByName("SALDOS");
     var dataS2 = sheetSaldos2.getDataRange().getValues();
@@ -1699,7 +1762,6 @@ function actualizarSaldosYTasas(payload) {
     }
   }
 
-  // === PASO 5: Guardar tasas ===
   if (payload.tasaUSD || payload.tasaUSDT || payload.tasaEUR || payload.tasaUSDTParalelo || payload.BCV || payload.USDT) {
     var resTasas = actualizarTasas(payload);
     if (resTasas.status === "SUCCESS") {
@@ -1719,6 +1781,10 @@ function actualizarSaldosYTasas(payload) {
   };
 }
 
+// ============================================================================
+// 8. OPERACIONES (EGRESOS, INGRESOS, DIVISAS, TRASPASOS, CARGOS, FALTANTES)
+// ============================================================================
+
 function buscarGastos(params) {
   var res = obtenerConsultasConFecha(params);
   if (res.status === "SUCCESS") {
@@ -1728,7 +1794,6 @@ function buscarGastos(params) {
 }
 
 function registrarOperacion(payload) {
-  Logger.log("📦 PAYLOAD RECIBIDO DE FLUTTER: " + JSON.stringify(payload));
   var tasasReales = _resolverTasas(payload);
   var tasaUSD = tasasReales.tasaUSD;
   var tasaUSDT = tasasReales.tasaUSDT;
@@ -1738,7 +1803,6 @@ function registrarOperacion(payload) {
   if (!sheetHistorial) return { status: "ERROR", mensaje: "Falta HISTORIAL" };
   if (!sheetSaldos) return { status: "ERROR", mensaje: "Falta SALDOS" };
 
-  // === IDEMPOTENCIA ===
   var idempotenciaKey = payload.idempotenciaKey || "";
   if (idempotenciaKey !== "") {
     var histCheck = sheetHistorial.getDataRange().getValues();
@@ -1775,7 +1839,6 @@ function registrarOperacion(payload) {
 
   if (montoTotal <= 0) return { status: "ERROR", mensaje: "Monto inválido." };
 
-  // === VALIDACIÓN ESTRICTA DE TRABAJADOR ===
   var esPrestamoTrabajador = (categoria === "PRESTAMO_TRABAJADOR");
   var filaTrabajadorIndex = -1;
   var montoUSD = 0;
@@ -1815,18 +1878,18 @@ function registrarOperacion(payload) {
   }
 
   var fechaOpStr = Utilities.formatDate(fechaTx, "America/Caracas", "yyyy-MM-dd");
-  var tasaRefBcv = obtenerTasa(fechaOpStr, "BCV");
-  var tasaRefUsdt = obtenerTasa(fechaOpStr, "USDT");
-  if (tasaUSD <= 0) tasaUSD = tasaRefBcv;
-  if (tasaUSDT <= 0) tasaUSDT = tasaRefUsdt;
+  if (tasaUSD <= 0) tasaUSD = obtenerTasa(fechaOpStr, "BCV");
+  if (tasaUSDT <= 0) tasaUSDT = obtenerTasa(fechaOpStr, "USDT");
 
   var destinoReal = payload.proveedor || payload.tercero || categoria;
   if (destinoReal === "VARIAS") destinoReal = "";
   if (noAfectaSaldo) {
     concepto = concepto + " | [INFORMATIVO - no afecta saldo]";
   }
+  if (idempotenciaKey !== "") {
+    concepto = concepto + " | IDEMP:" + idempotenciaKey;
+  }
 
-  // === PROCESAMIENTO Y GUARDADO EN MONEDA NATIVA ===
   if (tieneDesglose) {
     for (var k = 0; k < payload.cuentasDesglose.length; k++) {
       var it = payload.cuentasDesglose[k];
@@ -1835,11 +1898,18 @@ function registrarOperacion(payload) {
         return { status: "ERROR", mensaje: "El desglose contiene la cuenta 'VARIAS'. Debe especificar una cuenta real." };
       }
 
-      var montoNat = _r2(limpiarNumero(it.monto || 0));
-      var monedaNat = (it.moneda || monedaDeCuenta(ctaD) || "BS").toString().toUpperCase();
-      if (montoNat <= 0) continue;
+      var monedaCuentaD = monedaDeCuenta(ctaD);
+      var monedaItemD = (it.moneda || monedaCuentaD || "BS").toString().toUpperCase();
+      var montoRawD = _r2(limpiarNumero(it.monto || 0));
+      if (montoRawD <= 0) continue;
 
-      var tasaAplicada = monedaNat === "USDT" ? tasaUSDT : (monedaNat === "USD" ? tasaUSD : 1);
+      var tasaAplicada = monedaCuentaD === "USDT" ? tasaUSDT : (monedaCuentaD === "USD" ? tasaUSD : 1);
+      var montoNat = montoRawD;
+      // Si el ítem del desglose viene expresado en BS pero la cuenta es USD/USDT, convertir a moneda nativa
+      if ((monedaCuentaD === "USD" || monedaCuentaD === "USDT") && monedaItemD === "BS" && tasaAplicada > 0) {
+        montoNat = _r2(montoRawD / tasaAplicada);
+      }
+
       var comNativa = 0;
       if (k === 0 && comisionBs > 0) {
         comNativa = tasaAplicada > 0 ? _r2(comisionBs / tasaAplicada) : _r2(comisionBs);
@@ -1861,12 +1931,12 @@ function registrarOperacion(payload) {
 
       var idTxPart = k === 0 ? idTx : "TX-" + Math.floor(Math.random() * 900000000 + 100000000);
       var comBsPart = k === 0 ? _r2(comisionBs) : 0;
-      var montoBsEqPart = (monedaNat === "BS") ? montoNat : _r2(montoNat * tasaAplicada);
-      var fuentePart = monedaNat === "USDT" ? "USDT" : "BCV";
+      var montoBsEqPart = (monedaCuentaD === "BS") ? montoNat : _r2(montoNat * tasaAplicada);
+      var fuentePart = monedaCuentaD === "USDT" ? "USDT" : "BCV";
 
       sheetHistorial.appendRow([
         idTxPart, fechaTx, tipoOperacion, ctaD, destinoReal,
-        montoNat, monedaNat, montoBsEqPart, comBsPart,
+        montoNat, monedaCuentaD, montoBsEqPart, comBsPart,
         concepto,
         tasaUSD, tasaUSDT, categoria, parteDelCierre, origenFondos, "",
         tasaAplicada, fuentePart, montoBsEqPart
@@ -1874,7 +1944,7 @@ function registrarOperacion(payload) {
     }
   } else {
     var monedaCuenta = monedaDeCuenta(cuentaSalida);
-    var tasaAplicada = monedaCuenta === "USDT" ? tasaUSDT : (monedaCuenta === "USD" ? tasaUSD : 1);
+    var tasaAplicada2 = monedaCuenta === "USDT" ? tasaUSDT : (monedaCuenta === "USD" ? tasaUSD : tasaUSD);
     var fuenteFinalOp = monedaCuenta === "USDT" ? "USDT" : "BCV";
 
     var montoDivisaPayload = limpiarNumero(payload.montoDivisa || payload.montoOriginal || 0);
@@ -1884,23 +1954,23 @@ function registrarOperacion(payload) {
         montoNativo = _r2(montoDivisaPayload);
       } else if ((payload.moneda || "").toString().toUpperCase() === monedaCuenta && limpiarNumero(payload.monto || 0) > 0) {
         montoNativo = _r2(limpiarNumero(payload.monto));
-      } else if (tasaAplicada > 0) {
-        montoNativo = _r2(montoTotal / tasaAplicada);
+      } else if (tasaAplicada2 > 0) {
+        montoNativo = _r2(montoTotal / tasaAplicada2);
       }
     }
 
-    var comNativa = (comisionBs > 0 && tasaAplicada > 0) ? _r2(comisionBs / tasaAplicada) : _r2(comisionBs);
-    var requeridoNativo = _r2(montoNativo + comNativa);
+    var comNativa2 = (comisionBs > 0 && tasaAplicada2 > 0) ? _r2(comisionBs / tasaAplicada2) : _r2(comisionBs);
+    var requeridoNativo2 = _r2(montoNativo + comNativa2);
 
     if (!noAfectaSaldo) {
       var saldoDisponible = obtenerSaldoCuenta(sheetSaldos, cuentaSalida);
-      if (saldoDisponible < requeridoNativo) {
+      if (saldoDisponible < requeridoNativo2) {
         origenFondos = "VENTA_DIA";
         if (saldoDisponible > 0) {
           actualizarSaldoEnHojaSaldos(sheetSaldos, cuentaSalida, saldoDisponible, false);
         }
       } else {
-        actualizarSaldoEnHojaSaldos(sheetSaldos, cuentaSalida, requeridoNativo, false);
+        actualizarSaldoEnHojaSaldos(sheetSaldos, cuentaSalida, requeridoNativo2, false);
       }
     }
 
@@ -1910,7 +1980,7 @@ function registrarOperacion(payload) {
       montoNativo, monedaCuenta, montoBsNeto, _r2(comisionBs),
       concepto,
       tasaUSD, tasaUSDT, categoria, parteDelCierre, origenFondos, "",
-      tasaAplicada, fuenteFinalOp, _r2(montoTotal)
+      tasaAplicada2, fuenteFinalOp, _r2(montoTotal)
     ]);
   }
 
@@ -1974,7 +2044,6 @@ function registrarCompraDivisa(payload) {
     return { status: "ERROR", mensaje: "Conservación de monto ±0.01 violada: " + montoDivisa + " * " + tasa + " != " + montoBs };
   }
 
-  // === IDEMPOTENCIA ===
   var idempotenciaKey = (payload.idempotenciaKey || "").toString().trim();
   if (idempotenciaKey !== "") {
     var histCheck = sheetHistorial.getDataRange().getValues();
@@ -2003,8 +2072,6 @@ function registrarCompraDivisa(payload) {
     } catch (e) {}
   }
 
-  var fuenteTasa = (payload.fuenteTasa || payload.fuente || (destino.moneda === "USDT" ? "USDT" : "MANUAL")).toString().toUpperCase();
-
   var concepto = "Compra " + montoDivisa.toFixed(2) + " " + destino.moneda + " a tasa " + tasa.toFixed(2) + " desde " + origen.nombre;
   if (payload.concepto && payload.concepto.toString().trim() !== "" && payload.concepto !== "Compra de divisa" && payload.concepto.indexOf("Compra") !== 0) {
     concepto = payload.concepto.toString().trim() + " | " + concepto;
@@ -2021,7 +2088,7 @@ function registrarCompraDivisa(payload) {
   sheetHistorial.appendRow([
     idTx, fechaTx, "COMPRA_DIVISA", origen.cuentaId, destino.cuentaId,
     montoBs, origen.moneda, montoBs, 0, concepto,
-    0, 0, "COMPRA_DIVISA", "N", "ACUMULADO", "",
+    tasaFinalCd, tasaRefCd, "COMPRA_DIVISA", "N", "ACUMULADO", "",
     tasaFinalCd, fuenteFinalCd, montoBs
   ]);
 
@@ -2092,12 +2159,16 @@ function registrarTraspaso(payload) {
     } catch (e) {}
   }
 
-  var comision = 0;
+  var fechaTrStr = Utilities.formatDate(fechaTx, "America/Caracas", "yyyy-MM-dd");
+  if (tasaUSD <= 0) tasaUSD = obtenerTasa(fechaTrStr, "BCV");
+  if (tasaUSDT <= 0) tasaUSDT = obtenerTasa(fechaTrStr, "USDT");
+
+  var comisionNativa = 0;
   if (tipoTraspaso === "OTRO_BANCO") {
-    comision = _r2(montoOrigen * 0.003);
+    comisionNativa = _r2(montoOrigen * 0.003);
   }
 
-  var totalDebito = _r2(montoOrigen + comision);
+  var totalDebito = _r2(montoOrigen + comisionNativa);
 
   var saldoOrigen = obtenerSaldoCuenta(sheetSaldos, cuentaOrigen);
   if (saldoOrigen < totalDebito) {
@@ -2116,21 +2187,22 @@ function registrarTraspaso(payload) {
   if (tipoTraspaso === "MISMO_BANCO") tipoDetalle = "TRASPASO_MISMO_BANCO";
   else if (tipoTraspaso === "PAGO_MOVIL") tipoDetalle = "TRASPASO_PAGO_MOVIL";
 
-  var detalleCom = comision > 0
-    ? " | Com: " + comision.toFixed(2) + " " + monedaOrigen
+  var detalleCom = comisionNativa > 0
+    ? " | Com: " + comisionNativa.toFixed(2) + " " + monedaOrigen
     : "";
 
   if (idempotenciaKey !== "") {
     concepto = concepto + " | IDEMP:" + idempotenciaKey;
   }
 
-  var tasaFinalTr = monedaOrigen === "USDT" ? tasaUSDT : tasaUSD;
+  var tasaFinalTr = monedaOrigen === "USDT" ? tasaUSDT : (monedaOrigen === "USD" ? tasaUSD : tasaUSD);
   var fuenteFinalTr = monedaOrigen === "USDT" ? "USDT" : "BCV";
   var montoBsTr = montoBs > 0 ? montoBs : (monedaOrigen === "BS" ? montoOrigen : _r2(montoOrigen * tasaFinalTr));
+  var comisionBsCol = (monedaOrigen === "BS") ? comisionNativa : _r2(comisionNativa * tasaFinalTr);
 
   sheetHistorial.appendRow([
     idTx, fechaTx, tipoDetalle, cuentaOrigen, cuentaDestino,
-    montoOrigen, monedaOrigen, montoBsTr, comision,
+    montoOrigen, monedaOrigen, montoBsTr, comisionBsCol,
     concepto + detalleCom +
       " | Enviado: " + montoOrigen.toFixed(2) + " " + monedaOrigen +
       " | Recibido: " + montoDestino.toFixed(2) + " " + monedaDestino,
@@ -2141,7 +2213,7 @@ function registrarTraspaso(payload) {
   return {
     status: "SUCCESS", exito: true, idTx: idTx,
     mensaje: "Traspaso registrado correctamente",
-    comision: comision,
+    comision: comisionNativa,
     totalDebitado: totalDebito
   };
 }
@@ -2169,23 +2241,20 @@ function registrarCargoFijoMensual(payload) {
     sheetHistorial.appendRow([
       idTx, new Date(), "CARGO_FIJO", cuentaSalida, "GASTOS",
       monto, "BS", monto, 0, concepto,
-      0, 0, categoria, "N", "ACUMULADO", "",
+      tasaRefCf, 0, categoria, "N", "ACUMULADO", "",
       tasaRefCf, "BCV", monto
     ]);
   }
   return { status: "SUCCESS", exito: true, idTx: idTx };
 }
-// ============================================================================
-// VERIFICAR ESTADO DEL DÍA
-// ============================================================================
+
 function verificarEstadoDelDia() {
   var tz = "America/Caracas";
   var hoy = new Date();
   var diaSemana = Number(Utilities.formatDate(hoy, tz, "u"));
   var fechaHoy = Utilities.formatDate(hoy, tz, "yyyy-MM-dd");
   var ss = obtenerSpreadsheet();
-  
-  // Tasas
+
   var tasasCargadas = false, fechaVigente = "";
   var sheetTasas = ss.getSheetByName("TASAS_HISTORICO");
   if (sheetTasas && sheetTasas.getLastRow() >= 2) {
@@ -2198,12 +2267,11 @@ function verificarEstadoDelDia() {
     for (var d = 0; d < 5; d++) {
       var fechaCheck = new Date(hoy.getTime() - d * 24 * 60 * 60 * 1000);
       var fechaStr = Utilities.formatDate(fechaCheck, tz, "yyyy-MM-dd");
-      if ([6,7].indexOf(Number(Utilities.formatDate(fechaCheck, tz, "u"))) !== -1) continue;
+      if ([6, 7].indexOf(Number(Utilities.formatDate(fechaCheck, tz, "u"))) !== -1) continue;
       if (fechasCargadas[fechaStr]) { tasasCargadas = true; fechaVigente = fechaStr; break; }
     }
   }
 
-  // Último Cierre
   var ultimoCierre = "";
   var sheetCierres = ss.getSheetByName("HISTORIAL_CIERRES");
   if (sheetCierres && sheetCierres.getLastRow() >= 2) {
@@ -2214,28 +2282,32 @@ function verificarEstadoDelDia() {
     }
   }
 
-  // Validar Fecha Esperada (saltando fines de semana)
   var ayer = new Date(hoy);
   if (diaSemana === 1) ayer.setDate(hoy.getDate() - 3);
   else if (diaSemana === 7) ayer.setDate(hoy.getDate() - 2);
   else ayer.setDate(hoy.getDate() - 1);
-  
-  var fechaEsperada = Utilities.formatDate(ayer, tz, "yyyy-MM-dd");
-  var faltaCierre = (ultimoCierre < fechaEsperada) && (diaSemana !== 6 && diaSemana !== 7); 
 
-  return { status: "SUCCESS", tasasCargadas: tasasCargadas, esFinDeSemana: (diaSemana === 6 || diaSemana === 7), fecha: fechaHoy, fechaVigente: fechaVigente, ultimoCierre: ultimoCierre, faltaCierre: faltaCierre };
+  var fechaEsperada = Utilities.formatDate(ayer, tz, "yyyy-MM-dd");
+  var faltaCierre = (ultimoCierre < fechaEsperada) && (diaSemana !== 6 && diaSemana !== 7);
+
+  return {
+    status: "SUCCESS",
+    tasasCargadas: tasasCargadas,
+    esFinDeSemana: (diaSemana === 6 || diaSemana === 7),
+    fecha: fechaHoy,
+    fechaVigente: fechaVigente,
+    ultimoCierre: ultimoCierre,
+    faltaCierre: faltaCierre
+  };
 }
 
-// ============================================================================
-// HELPER FECHA
-// ============================================================================
 function convertirAFecha(valor) {
   if (!valor) return "";
   try {
     if (valor instanceof Date) {
       return Utilities.formatDate(valor, "America/Caracas", "yyyy-MM-dd");
     }
-        return valor.toString().substring(0, 10);
+    return valor.toString().substring(0, 10);
   } catch (e) {
     return "";
   }
@@ -2248,7 +2320,6 @@ function registrarFaltante(payload) {
   if (!sheetHistorial) return { status: "ERROR", mensaje: "Falta HISTORIAL" };
   if (!sheetSaldos) return { status: "ERROR", mensaje: "Falta SALDOS" };
 
-  // === IDEMPOTENCIA ===
   var idempotenciaKey = payload.idempotenciaKey || "";
   if (idempotenciaKey !== "") {
     var histCheck = sheetHistorial.getDataRange().getValues();
@@ -2266,13 +2337,12 @@ function registrarFaltante(payload) {
       }
     }
   }
-  // === FIN IDEMPOTENCIA ===
 
   var idTx = "TX-" + Math.floor(Math.random() * 900000000 + 100000000);
   var montoBs = limpiarNumero(payload.montoBs || 0);
   var cuentaOrigen = payload.cuentaOrigen || "Caja Efectivo Bs";
   var nota = payload.nota || "";
- 
+
   if (montoBs <= 0) return { status: "ERROR", mensaje: "Monto inválido." };
 
   var fechaTx = new Date();
@@ -2373,34 +2443,40 @@ function registrarIngreso(payload) {
     for (var k = 0; k < payload.cuentasDesglose.length; k++) {
       var it = payload.cuentasDesglose[k];
       var ctaD = (it.cuenta || "Caja Efectivo Bs").toString().trim();
-      var montoNat = _r2(limpiarNumero(it.monto || 0));
-      var monedaNat = (it.moneda || monedaDeCuenta(ctaD) || "BS").toString().toUpperCase();
-      if (montoNat <= 0) continue;
+      var monedaCuentaD = monedaDeCuenta(ctaD);
+      var monedaItemD = (it.moneda || monedaCuentaD || "BS").toString().toUpperCase();
+      var montoRawD = _r2(limpiarNumero(it.monto || 0));
+      if (montoRawD <= 0) continue;
+
+      var tasaAp = monedaCuentaD === "USDT" ? tasaUSDT : (monedaCuentaD === "USD" ? tasaUSD : 1);
+      var fuenteAp = monedaCuentaD === "USDT" ? "USDT" : "BCV";
+      var montoNat = montoRawD;
+      if ((monedaCuentaD === "USD" || monedaCuentaD === "USDT") && monedaItemD === "BS" && tasaAp > 0) {
+        montoNat = _r2(montoRawD / tasaAp);
+      }
 
       actualizarSaldoEnHojaSaldos(sheetSaldos, ctaD, montoNat, true);
 
       var idTxPart = k === 0 ? idTx : "TX-" + Math.floor(Math.random() * 900000000 + 100000000);
-      var tasaAp = monedaNat === "USDT" ? tasaUSDT : (monedaNat === "USD" ? tasaUSD : 1);
-      var fuenteAp = monedaNat === "USDT" ? "USDT" : "BCV";
-      var montoBsEq = (monedaNat === "BS") ? montoNat : _r2(montoNat * tasaAp);
+      var montoBsEq = (monedaCuentaD === "BS") ? montoNat : _r2(montoNat * tasaAp);
 
       sheetHistorial.appendRow([
         idTxPart, fechaTx, "INGRESO", "VARIAS", ctaD,
-        montoNat, monedaNat, montoBsEq, 0, concepto,
+        montoNat, monedaCuentaD, montoBsEq, 0, concepto,
         tasaUSD, tasaUSDT, categoria, parteDelCierre, origenFondos, "",
         tasaAp, fuenteAp, montoBsEq
       ]);
     }
   } else {
     var monedaDest = monedaDeCuenta(cuentaDestino);
-    var tasaAp = monedaDest === "USDT" ? tasaUSDT : (monedaDest === "USD" ? tasaUSD : 1);
-    var fuenteAp = monedaDest === "USDT" ? "USDT" : "BCV";
+    var tasaAp2 = monedaDest === "USDT" ? tasaUSDT : (monedaDest === "USD" ? tasaUSD : 1);
+    var fuenteAp2 = monedaDest === "USDT" ? "USDT" : "BCV";
     var montoDivisaPayload = limpiarNumero(payload.montoDivisa || payload.montoOriginal || 0);
     var montoNativo = montoBs;
 
     if (monedaDest === "USDT" || monedaDest === "USD") {
       if (montoDivisaPayload > 0) montoNativo = _r2(montoDivisaPayload);
-      else if (tasaAp > 0) montoNativo = _r2(montoBs / tasaAp);
+      else if (tasaAp2 > 0) montoNativo = _r2(montoBs / tasaAp2);
     }
 
     actualizarSaldoEnHojaSaldos(sheetSaldos, cuentaDestino, montoNativo, true);
@@ -2409,7 +2485,7 @@ function registrarIngreso(payload) {
       idTx, fechaTx, "INGRESO", "VARIAS", cuentaDestino,
       montoNativo, monedaDest, montoBs, 0, concepto,
       tasaUSD, tasaUSDT, categoria, parteDelCierre, origenFondos, "",
-      tasaAp, fuenteAp, montoBs
+      tasaAp2, fuenteAp2, montoBs
     ]);
   }
 
@@ -2420,7 +2496,7 @@ function registrarIngreso(payload) {
 }
 
 // ============================================================================
-// CUENTAS PENDIENTES (POR PAGAR)
+// 9. CUENTAS PENDIENTES (POR PAGAR)
 // ============================================================================
 
 function registrarPendiente(payload) {
@@ -2531,7 +2607,6 @@ function obtenerPendientes(params) {
     pendientes.push(item);
 
     if (estado === "PENDIENTE" && item.tipo === "POR_PAGAR") {
-      // Solo sumamos en Bs para el total (si es otra moneda, no la suma aquí)
       if (moneda === "BS") totalPorPagar += monto;
     }
   }
@@ -2543,12 +2618,35 @@ function obtenerPendientes(params) {
   };
 }
 
+function obtenerPendientesPorPagar() {
+  var ss = obtenerSpreadsheet();
+  var sheet = ss.getSheetByName("CUENTAS_PENDIENTES");
+  if (!sheet) return { status: "ERROR", pendientes: [] };
+  var lastRow = sheet.getLastRow();
+  if (lastRow < 2) return { status: "SUCCESS", pendientes: [] };
+
+  var data = sheet.getRange(2, 1, lastRow - 1, 12).getValues();
+  var pendientes = [];
+
+  for (var i = 0; i < data.length; i++) {
+    var row = data[i];
+    var estado = row[8] ? row[8].toString().toUpperCase() : "PENDIENTE";
+    if (estado !== "PENDIENTE") continue;
+    pendientes.push({
+      id: row[0] ? row[0].toString() : "",
+      tercero: row[4] ? row[4].toString() : "",
+      concepto: row[5] ? row[5].toString() : "",
+      monto: limpiarNumero(row[6]),
+      moneda: row[7] ? row[7].toString() : "BS"
+    });
+  }
+  return { status: "SUCCESS", pendientes: pendientes };
+}
+
 // ============================================================================
-// 8. FORMATEO AUTOMÁTICO DEL SHEET
+// 10. RESUMEN GERENCIAL Y REPORTES
 // ============================================================================
-// ============================================================================
-// RESUMEN GERENCIAL
-// ============================================================================
+
 function obtenerResumenGerencial(params) {
   var fecha = "";
   if (params) fecha = (params.fecha || "").toString().trim();
@@ -2560,8 +2658,9 @@ function obtenerResumenGerencial(params) {
   if (!sheetHist) return { status: "ERROR", mensaje: "Falta HISTORIAL" };
 
   var tz = "America/Caracas";
+  var tasaBCV = obtenerTasa(fecha, "BCV");
+  var tasaUSDT = obtenerTasa(fecha, "USDT");
 
-  // === LEER SALDOS ACTUALES ===
   var saldosActuales = {};
   if (sheetSaldos) {
     var lastRowS = sheetSaldos.getLastRow();
@@ -2569,12 +2668,11 @@ function obtenerResumenGerencial(params) {
       var dataS = sheetSaldos.getRange(2, 1, lastRowS - 1, 2).getValues();
       for (var i = 0; i < dataS.length; i++) {
         var cta = dataS[i][0] ? dataS[i][0].toString().trim() : "";
-        if (cta !== "") saldosActuales[cta] = limpiarNumero(dataS[i][1]);
+        if (cta !== "") saldosActuales[cta] = _r2(limpiarNumero(dataS[i][1]));
       }
     }
   }
 
-  // === LEER HISTORIAL ===
   var lastRow = sheetHist.getLastRow();
   if (lastRow < 2) {
     return {
@@ -2588,151 +2686,148 @@ function obtenerResumenGerencial(params) {
     };
   }
 
-  var data = sheetHist.getRange(2, 1, lastRow - 1, 16).getValues();
+  var data = sheetHist.getRange(2, 1, lastRow - 1, 19).getValues();
 
-  // === MÓVIMIENTOS POSTERIORES AL DÍA ===
-  // (para reconstruir el saldo inicio del día)
-  var movsPosteriores = {};
+  // Neto de movimientos posteriores en moneda nativa de cada cuenta
+  var netoPosteriorPorCuenta = {};
+  var porCuentaDia = {};
 
-  // === TOTALES DEL DÍA ===
   var ventasPOS = 0, ventasPM = 0, ventasEfectivo = 0, ventasDivisas = 0;
   var ingresosDia = 0, egresosDia = 0, comisionesDia = 0;
   var porCategoria = {};
-  var porCuentaDia = {};
+
+  function sumarEnCuentaMapa(mapa, cuentaNombre, delta) {
+    if (!cuentaNombre || delta === 0) return;
+    var keyBuscada = cuentaNombre.toUpperCase().replace(/[_ ]/g, "");
+    var encontrada = cuentaNombre;
+    for (var k in saldosActuales) {
+      if (k.toUpperCase().replace(/[_ ]/g, "") === keyBuscada) {
+        encontrada = k;
+        break;
+      }
+    }
+    mapa[encontrada] = _r2((mapa[encontrada] || 0) + delta);
+  }
 
   for (var j = 0; j < data.length; j++) {
     var row = data[j];
     var idTx = row[0] ? row[0].toString().trim().toUpperCase() : "";
-    if (idTx.indexOf("TX-") !== 0) continue;
+    if (idTx.indexOf("TX-") !== 0 || idTx.indexOf("TX-AUDIT-") === 0) continue;
 
-    var f = "";
-    try {
-      var vf = row[1];
-      if (vf instanceof Date) f = Utilities.formatDate(vf, tz, "yyyy-MM-dd");
-      else f = vf.toString().substring(0, 10);
-    } catch (e) { f = row[1].toString().substring(0, 10); }
+    var f = _normalizarFecha(row[1], tz);
+    if (!f) continue;
 
     var tipo = row[2] ? row[2].toString().toUpperCase() : "OPERACION";
-    var origen = row[3] ? row[3].toString() : "";
-    var destino = row[4] ? row[4].toString() : "";
-    var montoNeto = limpiarNumero(row[7]);
-    var comision = limpiarNumero(row[8]);
+    if (tipo === "OBSERVACION") continue;
+
+    var origen = row[3] ? row[3].toString().trim() : "";
+    var destino = row[4] ? row[4].toString().trim() : "";
+    var monto = _r2(limpiarNumero(row[5]));
+    var moneda = row[6] ? row[6].toString().toUpperCase().trim() : "BS";
+    var montoNeto = _r2(limpiarNumero(row[7]));
+    var comision = _r2(limpiarNumero(row[8]));
+    var concepto = row[9] ? row[9].toString() : "";
+    var tasaRowUsd = _r2(limpiarNumero(row[10]));
+    var tasaRowUsdt = _r2(limpiarNumero(row[11]));
     var categoria = row[12] ? row[12].toString() : "";
-    var moneda = row[6] ? row[6].toString().toUpperCase() : "BS";
+    var montoBsCol = (row[18] !== undefined && row[18] !== "") ? _r2(limpiarNumero(row[18])) : 0;
 
-    var esDelDia = (f === fecha);
-    var esPosterior = (f > fecha);
+    var movObj = {
+      tipo: tipo,
+      origen: origen,
+      destino: destino,
+      monto: monto,
+      moneda: moneda,
+      montoNeto: montoNeto,
+      comision: comision,
+      concepto: concepto,
+      tasa: tasaRowUsd > 0 ? tasaRowUsd : tasaBCV,
+      tasaUSD: tasaRowUsd > 0 ? tasaRowUsd : tasaBCV,
+      tasaUSDT: tasaRowUsdt > 0 ? tasaRowUsdt : tasaUSDT
+    };
 
-    // === MÓVIMIENTOS POSTERIORES (para retro-calcular saldo inicio) ===
-    if (esPosterior) {
-      // Revertimos el efecto de este movimiento
-      var ctaAfectada = "";
-      var esSumaParaSaldo = false;
-      if (tipo.indexOf("INGRESO") !== -1 || tipo.indexOf("CIERRE") !== -1) {
-        ctaAfectada = destino;
-        esSumaParaSaldo = true;
-      } else if (tipo.indexOf("EGRESO") !== -1 || tipo.indexOf("NOMINA") !== -1 ||
-                 tipo.indexOf("LIQUIDACION") !== -1 || tipo.indexOf("CARGO") !== -1) {
-        ctaAfectada = origen;
-        esSumaParaSaldo = false;
-      } else if (tipo.indexOf("TRASPASO") !== -1) {
-        // Ambos: origen baja, destino sube
-        if (origen) {
-          movsPosteriores[origen] = (movsPosteriores[origen] || 0) + montoNeto;
-        }
-        if (destino) {
-          movsPosteriores[destino] = (movsPosteriores[destino] || 0) - montoNeto;
-        }
-        continue;
-      } else if (tipo.indexOf("COMPRA_DIVISA") !== -1) {
-        // Origen baja montoBs, destino sube montoDivisa
-        var montoBsDiv = limpiarNumero(row[5]);
-        if (origen) movsPosteriores[origen] = (movsPosteriores[origen] || 0) + montoBsDiv;
-        if (destino) movsPosteriores[destino] = (movsPosteriores[destino] || 0) - montoNeto;
-        continue;
-      }
-
-      if (ctaAfectada) {
-        // si fue suma (+), hay que restar para ir al día anterior
-        // si fue resta (−), hay que sumar
-        var efecto = esSumaParaSaldo ? -montoNeto : montoNeto;
-        movsPosteriores[ctaAfectada] = (movsPosteriores[ctaAfectada] || 0) + efecto;
+    if (f > fecha) {
+      var deltasPost = _obtenerCuentasDeMovimiento(movObj);
+      for (var dp = 0; dp < deltasPost.length; dp++) {
+        sumarEnCuentaMapa(netoPosteriorPorCuenta, deltasPost[dp].cuenta, deltasPost[dp].delta);
       }
       continue;
     }
 
-    if (!esDelDia) continue;
+    if (f !== fecha) continue;
 
-    // === CONTABILIZAR DEL DÍA ===
+    // Registrar movimiento nativo del día por cuenta
+    var deltasDia = _obtenerCuentasDeMovimiento(movObj);
+    for (var dd = 0; dd < deltasDia.length; dd++) {
+      var ctaD = deltasDia[dd].cuenta;
+      var dVal = deltasDia[dd].delta;
+      var keyBuscadaD = ctaD.toUpperCase().replace(/[_ ]/g, "");
+      var ctaRealD = ctaD;
+      for (var ks in saldosActuales) {
+        if (ks.toUpperCase().replace(/[_ ]/g, "") === keyBuscadaD) {
+          ctaRealD = ks;
+          break;
+        }
+      }
+      if (!porCuentaDia[ctaRealD]) porCuentaDia[ctaRealD] = { ingresos: 0, egresos: 0 };
+      if (dVal > 0) porCuentaDia[ctaRealD].ingresos = _r2(porCuentaDia[ctaRealD].ingresos + dVal);
+      else if (dVal < 0) porCuentaDia[ctaRealD].egresos = _r2(porCuentaDia[ctaRealD].egresos + Math.abs(dVal));
+    }
+
+    // Totales ejecutivos del día en Bs
+    var tasaRefUsd = tasaRowUsd > 0 ? tasaRowUsd : tasaBCV;
+    var tasaRefUsdt = tasaRowUsdt > 0 ? tasaRowUsdt : tasaUSDT;
+    var equivBs = montoBsCol > 0 ? montoBsCol : (
+      moneda === "USD" ? _r2(monto * tasaRefUsd) :
+      moneda === "USDT" ? _r2(monto * tasaRefUsdt) :
+      (montoNeto > 0 ? montoNeto : monto)
+    );
+
     var esIngreso = tipo.indexOf("INGRESO") !== -1 ||
                     tipo.indexOf("CIERRE_POS") !== -1 ||
                     tipo.indexOf("CIERRE_PAGO_MOVIL") !== -1;
 
     if (tipo === "CIERRE_POS") {
-      ventasPOS += montoNeto;
-      ingresosDia += montoNeto;
+      ventasPOS += equivBs;
+      ingresosDia += equivBs;
     } else if (tipo === "CIERRE_PAGO_MOVIL") {
-      ventasPM += montoNeto;
-      ingresosDia += montoNeto;
+      ventasPM += equivBs;
+      ingresosDia += equivBs;
     } else if (esIngreso) {
-      ingresosDia += montoNeto;
+      ingresosDia += equivBs;
       if (moneda === "USD" || moneda === "USDT") {
-        ventasDivisas += montoNeto;
+        ventasDivisas += equivBs;
       } else {
-        ventasEfectivo += montoNeto;
+        ventasEfectivo += equivBs;
       }
     } else {
-      // Egresos
-      if (tipo.indexOf("NOMINA") !== -1 || tipo.indexOf("LIQUIDACION") !== -1) {
-        egresosDia += montoNeto;
-      } else if (tipo.indexOf("TRASPASO") !== -1 || tipo.indexOf("COMPRA_DIVISA") !== -1 || tipo.indexOf("PRESTAMO") !== -1 || categoria === "PRESTAMO_TRABAJADOR" || categoria === "PRESTAMO") {
-        // Préstamos, Traspasos y compra divisa no son egresos reales
-      } else {
-        egresosDia += montoNeto;
+      if (tipo.indexOf("TRASPASO") === -1 &&
+          tipo.indexOf("COMPRA_DIVISA") === -1 &&
+          tipo.indexOf("PRESTAMO") === -1 &&
+          categoria !== "PRESTAMO_TRABAJADOR" &&
+          categoria !== "PRESTAMO") {
+        egresosDia += equivBs;
+        if (categoria !== "") {
+          porCategoria[categoria] = _r2((porCategoria[categoria] || 0) + equivBs);
+        }
       }
     }
     comisionesDia += comision;
-
-    if (categoria !== "" && !esIngreso && tipo.indexOf("TRASPASO") === -1 && tipo.indexOf("COMPRA_DIVISA") === -1) {
-      if (!porCategoria[categoria]) porCategoria[categoria] = 0;
-      porCategoria[categoria] += montoNeto;
-    }
-
-    // Movimientos del día por cuenta (para bloque de saldos)
-    var ctaDia = "";
-    var deltaDia = 0;
-    if (esIngreso) {
-      ctaDia = destino;
-      deltaDia = montoNeto;
-    } else if (tipo.indexOf("TRASPASO") !== -1) {
-      // Ignoramos para el resumen por cuenta (es cambio interno)
-      continue;
-    } else if (tipo.indexOf("COMPRA_DIVISA") !== -1) {
-      continue;
-    } else {
-      ctaDia = origen;
-      deltaDia = -montoNeto;
-    }
-    if (ctaDia) {
-      if (!porCuentaDia[ctaDia]) porCuentaDia[ctaDia] = { ingresos: 0, egresos: 0 };
-      if (deltaDia > 0) porCuentaDia[ctaDia].ingresos += deltaDia;
-      else porCuentaDia[ctaDia].egresos += Math.abs(deltaDia);
-    }
   }
 
-  // === ARMAR BLOQUE SALDOS ===
   var saldosArr = [];
   var cuentas = Object.keys(saldosActuales);
   for (var k = 0; k < cuentas.length; k++) {
     var c = cuentas[k];
     var saldoActual = saldosActuales[c] || 0;
-    var ajuste = movsPosteriores[c] || 0;
-    var saldoFinalDia = saldoActual + ajuste; // saldo al cerrar ese día
+    var netoPost = netoPosteriorPorCuenta[c] || 0;
+    var saldoFinalDia = _r2(saldoActual - netoPost);
     var mov = porCuentaDia[c] || { ingresos: 0, egresos: 0 };
-    var saldoInicio = saldoFinalDia - mov.ingresos + mov.egresos;
+    var saldoInicio = _r2(saldoFinalDia - mov.ingresos + mov.egresos);
 
     saldosArr.push({
       cuenta: c,
+      moneda: monedaDeCuenta(c),
       inicio: saldoInicio,
       ingresos: mov.ingresos,
       egresos: mov.egresos,
@@ -2740,37 +2835,36 @@ function obtenerResumenGerencial(params) {
     });
   }
 
-  // === ARMAR CATEGORÍAS ===
   var catArr = [];
   for (var cc in porCategoria) {
     catArr.push({ nombre: cc, monto: porCategoria[cc] });
   }
   catArr.sort(function(a, b) { return b.monto - a.monto; });
 
-  // === ARMAR RESUMEN ===
-  var ganancia = ingresosDia - egresosDia;
+  var ganancia = _r2(ingresosDia - egresosDia);
   var margen = ingresosDia > 0 ? (ganancia / ingresosDia * 100) : 0;
 
   return {
     status: "SUCCESS",
     fecha: fecha,
     ventas: {
-      pos: ventasPOS,
-      pm: ventasPM,
-      efectivo: ventasEfectivo,
-      divisas: ventasDivisas
+      pos: _r2(ventasPOS),
+      pm: _r2(ventasPM),
+      efectivo: _r2(ventasEfectivo),
+      divisas: _r2(ventasDivisas)
     },
     saldos: saldosArr,
     resumen: {
-      ingresos: ingresosDia,
-      egresos: egresosDia,
-      comisiones: comisionesDia,
+      ingresos: _r2(ingresosDia),
+      egresos: _r2(egresosDia),
+      comisiones: _r2(comisionesDia),
       ganancia: ganancia,
-      margen: margen
+      margen: _r2(margen)
     },
     categorias: catArr
   };
 }
+
 function onOpen() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var hojas = ["SALDOS", "HISTORIAL", "HISTORIAL_CIERRES", "NOMINA_PERSONAL", "CONFIG", "TASAS_HISTORICO", "DIFERENCIAS_CAMBIARIAS", "MAESTRO_CUENTAS"];
@@ -2820,8 +2914,6 @@ function onOpen() {
     } catch (e) {}
   });
 }
-
-
 
 function obtenerDetalleCierre(payload) {
   var idCierre = "";
@@ -2989,7 +3081,7 @@ function obtenerDetalleCierre(payload) {
       }
     }
   }
-  
+
   return {
     status: "SUCCESS", idCierre: idCierre, distribucion: arrDistribucion, gastosVenta: arrGastosVenta, gastosAcumulado: arrGastosAcum,
     totalDistribucion: totalDistribucion, totalGastosVenta: totalGastosVenta, totalGastosAcumulado: totalGastosAcum,
@@ -3006,18 +3098,12 @@ function _normalizarFecha(valor, tz) {
   var str = valor.toString().trim();
   if (str === "") return "";
   if (/^\d{4}-\d{2}-\d{2}/.test(str)) return str.substring(0, 10);
-  var partesFecha = str.split(' ')[0];
+  var partesFecha = str.split(" ")[0];
   if (/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(partesFecha)) {
-    var p = partesFecha.split('/');
-    var dd = p[0].length === 1 ? '0' + p[0] : p[0];
-    var mm = p[1].length === 1 ? '0' + p[1] : p[1];
-    return p[2] + '-' + mm + '-' + dd;
-  }
-  if (/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(partesFecha)) {
-    var p2 = partesFecha.split('/');
-    var mm2 = p2[0].length === 1 ? '0' + p2[0] : p2[0];
-    var dd2 = p2[1].length === 1 ? '0' + p2[1] : p2[1];
-    return p2[2] + '-' + mm2 + '-' + dd2;
+    var p = partesFecha.split("/");
+    var dd = p[0].length === 1 ? "0" + p[0] : p[0];
+    var mm = p[1].length === 1 ? "0" + p[1] : p[1];
+    return p[2] + "-" + mm + "-" + dd;
   }
   return str.substring(0, 10);
 }
@@ -3050,14 +3136,8 @@ function obtenerCierresDelRango(payload) {
     var idCierre = row[0] ? row[0].toString().trim() : "";
     if (idCierre === "") continue;
 
-    var f = "";
-    try {
-      var vf = row[1];
-      if (vf instanceof Date) f = Utilities.formatDate(vf, tz, "yyyy-MM-dd");
-      else f = vf.toString().substring(0, 10);
-    } catch (e) { continue; }
-
-    if (f < desde || f > hasta) continue;
+    var f = _normalizarFecha(row[1], tz);
+    if (!f || f < desde || f > hasta) continue;
 
     cierres.push({
       idCierre: idCierre, fecha: f,
@@ -3125,68 +3205,6 @@ function obtenerHistorialPrestamos(payload) {
   return { status: "SUCCESS", cedula: cedula, historial: historial, deudaActual: deudaActual, cantidad: historial.length };
 }
 
-function migrarDeudasHistoricas() {
-  Logger.log('=== INICIO MIGRACION ===');
-  var ss = obtenerSpreadsheet();
-  var sheetTrab = ss.getSheetByName("NOMINA_PERSONAL");
-  var sheetHist = ss.getSheetByName("HISTORIAL");
-  if (!sheetTrab || !sheetHist) return;
-
-  var lastT = sheetTrab.getLastRow();
-  if (lastT < 2) return;
-  var dataT = sheetTrab.getRange(2, 1, lastT - 1, 13).getValues();
-  
-  var trabajadores = [];
-  for (var i = 0; i < dataT.length; i++) {
-    var cedula = (dataT[i][2] || "").toString().replace(/[^0-9]/g, "");
-    var deudaActual = limpiarNumero(dataT[i][9] || 0);
-    if (cedula !== "" && deudaActual > 0) {
-      trabajadores.push({ cedula: cedula, nombre: dataT[i][1] ? dataT[i][1].toString().trim() : "", deudaActual: deudaActual });
-    }
-  }
-
-  var lastH = sheetHist.getLastRow();
-  var sumaPorCedula = {};
-  if (lastH >= 2) {
-    var dataH = sheetHist.getRange(2, 1, lastH - 1, 16).getValues();
-    for (var j = 0; j < dataH.length; j++) {
-      var cat = dataH[j][12] ? dataH[j][12].toString().toUpperCase() : "";
-      if (cat !== "PRESTAMO_TRABAJADOR") continue;
-      var matchCed = dataH[j][9] ? dataH[j][9].toString().match(/\(V-?(\d+)\)|V-?(\d+)/) : null;
-      if (!matchCed) continue;
-      var cedConc = (matchCed[1] || matchCed[2] || "").replace(/[^0-9]/g, "");
-      if (cedConc === "") continue;
-      var montoBs = limpiarNumero(dataH[j][7] || dataH[j][5] || 0);
-      var tasa = limpiarNumero(dataH[j][10] || 1);
-      if (!sumaPorCedula[cedConc]) sumaPorCedula[cedConc] = 0;
-      sumaPorCedula[cedConc] += (tasa > 0 ? montoBs / tasa : 0);
-    }
-  }
-
-  var hoy = Utilities.formatDate(new Date(), "America/Caracas", "yyyy-MM-dd");
-  var tasaDefault = 871.37;
-  var cfg = obtenerTasasConfig();
-  if (cfg && cfg.tasaUSD) tasaDefault = cfg.tasaUSD;
-
-  var filasMigrar = [];
-  for (var k = 0; k < trabajadores.length; k++) {
-    var t = trabajadores[k];
-    var deudaPrevia = Math.round((t.deudaActual - (sumaPorCedula[t.cedula] || 0)) * 100) / 100;
-    if (deudaPrevia < 0.01) continue;
-    
-    filasMigrar.push([
-      "TX-HIST-" + t.cedula + "-" + Date.now(), hoy, "EGRESO", "PERSONAL", "VARIAS",
-      (deudaPrevia * tasaDefault), "BS", (deudaPrevia * tasaDefault), 0,
-      "PRESTAMO HISTORICO - " + t.nombre + " (V-" + t.cedula + ") | $" + deudaPrevia.toFixed(2),
-      tasaDefault, 0, "PRESTAMO_TRABAJADOR", "S", "ACUMULADO", ""
-    ]);
-  }
-
-  if (filasMigrar.length > 0) {
-    sheetHist.getRange(lastH + 1, 1, filasMigrar.length, 16).setValues(filasMigrar);
-  }
-}
-
 function _normCuenta(s) { return (s || "").toString().toUpperCase().replace(/[_ ]/g, "").trim(); }
 
 function _parseCuentasMulti(str) {
@@ -3229,13 +3247,13 @@ function _deltasDeMovimiento(mov, cuentaNorm) {
     return deltas;
   }
   if (tipo.indexOf("CIERRE_POS") === 0 || tipo.indexOf("CIERRE_PAGO_MOVIL") === 0) {
-    if (_normCuenta(mov.destino) === cuentaNorm) deltas.push(mov.montoNeto > 0 ? mov.montoNeto : mov.monto);
+    if (_normCuenta(mov.destino) === cuentaNorm) deltas.push(mov.monto);
     return deltas;
   }
   if (tipo.indexOf("INGRESO") === 0) {
     var partesI = _parseCuentasMulti(mov.destino);
     if (partesI.length > 0) partesI.forEach(function(p) { if (_normCuenta(p.cuenta) === cuentaNorm) deltas.push(p.monto); });
-    else if (_normCuenta(mov.destino) === cuentaNorm) deltas.push(mov.montoNeto > 0 ? mov.montoNeto : mov.monto);
+    else if (_normCuenta(mov.destino) === cuentaNorm) deltas.push(mov.monto);
     return deltas;
   }
   if (tipo.indexOf("EGRESO") === 0 || tipo.indexOf("CARGO") === 0 || tipo.indexOf("PRESTAMO") === 0 || tipo.indexOf("FALTANTE") === 0) {
@@ -3362,27 +3380,9 @@ function obtenerConciliacionPorCuenta(payload) {
   return { status: "SUCCESS", fechaDesde: desde, fechaHasta: hasta, tasaUSD: tasaRango, cuentas: resultado };
 }
 
-function obtenerPendientesPorPagar() {
-  var ss = obtenerSpreadsheet();
-  var sheet = ss.getSheetByName("CUENTAS_PENDIENTES");
-  if (!sheet) return { status: "ERROR", pendientes: [] };
-  var lastRow = sheet.getLastRow();
-  if (lastRow < 2) return { status: "SUCCESS", pendientes: [] };
-
-  var data = sheet.getRange(2, 1, lastRow - 1, 12).getValues();
-  var pendientes = [];
-
-  for (var i = 0; i < data.length; i++) {
-    var row = data[i];
-    var estado = row[8] ? row[8].toString().toUpperCase() : "PENDIENTE";
-    if (estado !== "PENDIENTE") continue; 
-    pendientes.push({
-      id: row[0] ? row[0].toString() : "", tercero: row[4] ? row[4].toString() : "",
-      concepto: row[5] ? row[5].toString() : "", monto: limpiarNumero(row[6]), moneda: row[7] ? row[7].toString() : "BS"
-    });
-  }
-  return { status: "SUCCESS", pendientes: pendientes };
-}
+// ============================================================================
+// 11. NÓMINA Y GESTIÓN DE TRABAJADORES
+// ============================================================================
 
 function procesarOperacionTrabajador(payload) {
   var ss = obtenerSpreadsheet();
@@ -3394,12 +3394,11 @@ function procesarOperacionTrabajador(payload) {
   var cedulaBuscada = (payload.cedula || "").toString().trim();
 
   if (cedulaBuscada !== "") {
-    // Calcular Lunes y Domingo de la semana de la operación
     var d = new Date(fechaOp + "T12:00:00");
-    var diaSemana = d.getDay() || 7; 
-    d.setDate(d.getDate() - diaSemana + 1); // Lunes
+    var diaSemana = d.getDay() || 7;
+    d.setDate(d.getDate() - diaSemana + 1);
     var lunesStr = Utilities.formatDate(d, "America/Caracas", "yyyy-MM-dd");
-    d.setDate(d.getDate() + 6); // Domingo
+    d.setDate(d.getDate() + 6);
     var domingoStr = Utilities.formatDate(d, "America/Caracas", "yyyy-MM-dd");
 
     var histData = sheetHistorial.getDataRange().getValues();
@@ -3427,7 +3426,6 @@ function procesarOperacionTrabajador(payload) {
 
   var idTx = "TX-" + Math.floor(Math.random() * 900000000 + 100000000);
   var montoBsNeto = limpiarNumero(payload.montoBsNeto || payload.montoBsCalculado || 0);
-  var comisionBs = limpiarNumero(payload.comisionBs || 0);
   var tasaUSD = limpiarNumero(payload.tasaUSD || 0);
   var tipoOperacion = payload.tipoOperacion || "PAGO_NOMINA";
   var cedula = payload.cedula || "";
@@ -3445,7 +3443,6 @@ function procesarOperacionTrabajador(payload) {
   if (Math.abs(sumaFuentes - montoBsNeto) > 0.01) return { status: "ERROR", mensaje: "Suma de fuentes no coincide con el neto." };
 
   var descripcionFuentes = [];
-  var totalComisionCalculada = 0;
   var filasHistorial = [];
 
   var origenFondos = (payload.origenFondos || "ACUMULADO").toString().toUpperCase();
@@ -3453,48 +3450,40 @@ function procesarOperacionTrabajador(payload) {
   if (idempotenciaKey !== "") conceptoBase += " | IDEMP:" + idempotenciaKey;
   if (descuentoDeudaUSD > 0.01) conceptoBase += " | Desc. préstamo: $" + descuentoDeudaUSD.toFixed(2) + " USD";
   if (descuentoFaltasUSD > 0.01) conceptoBase += " | Desc. faltas: $" + descuentoFaltasUSD.toFixed(2) + " USD";
-  
-  var tasaFinalProc = tasaUSD;
-  var fuenteFinalProc = "SISTEMA";
 
-  // === PROCESAR FUENTES Y CREAR UNA FILA POR CUENTA (CERO VARIAS) ===
-  for (var fi = 0; fi < fuentes.length; fi++) {
-    var cuentaF = (fuentes[fi].cuenta || "").toString().trim();
-    var montoF = limpiarNumero(fuentes[fi].monto || 0);
-    var metodoF = (fuentes[fi].metodo || "EFECTIVO").toString().toUpperCase();
+  for (var fi2 = 0; fi2 < fuentes.length; fi2++) {
+    var cuentaF = (fuentes[fi2].cuenta || "").toString().trim();
+    var montoF = limpiarNumero(fuentes[fi2].monto || 0);
+    var metodoF = (fuentes[fi2].metodo || "EFECTIVO").toString().toUpperCase();
     if (cuentaF === "" || montoF <= 0) continue;
 
     var comisionF = metodoF === "EFECTIVO" ? 0 : montoF * 0.003;
     var totalDebitarF = montoF + comisionF;
-    
+
     if (obtenerSaldoCuenta(sheetSaldos, cuentaF) < totalDebitarF) {
       return { status: "ERROR", mensaje: "Fondos insuficientes en " + cuentaF };
     }
 
     actualizarSaldoEnHojaSaldos(sheetSaldos, cuentaF, totalDebitarF, false);
     descripcionFuentes.push(cuentaF + ": " + montoF.toFixed(2));
-    
-    var idTxPart = fi === 0 ? idTx : "TX-" + Math.floor(Math.random() * 900000000 + 100000000);
+
+    var idTxPart = fi2 === 0 ? idTx : "TX-" + Math.floor(Math.random() * 900000000 + 100000000);
     var conceptoPart = conceptoBase + " | " + cuentaF + ": " + montoF.toFixed(2);
 
     filasHistorial.push([
       idTxPart, new Date(), esLiquidacion ? "LIQUIDACION_FINAL" : "PAGO_NOMINA",
       cuentaF, "PERSONAL", totalDebitarF, "BS", montoF, comisionF,
       conceptoPart, tasaUSD, 0, esLiquidacion ? "LIQUIDACION" : "NOMINA", "N", origenFondos, "",
-      tasaFinalProc, fuenteFinalProc, montoF
+      tasaUSD, "BCV", montoF
     ]);
-
-    totalComisionCalculada += comisionF;
   }
 
-  // Guardar todas las filas de la nómina en el historial de un solo golpe
   if (filasHistorial.length > 0) {
     var lastHRow = sheetHistorial.getLastRow();
     var targetRow = lastHRow === 0 ? 1 : lastHRow + 1;
     sheetHistorial.getRange(targetRow, 1, filasHistorial.length, filasHistorial[0].length).setValues(filasHistorial);
   }
 
-  // === ACTUALIZAR DEUDAS Y ESTADO DEL TRABAJADOR ===
   var sheetTrab = ss.getSheetByName("NOMINA_PERSONAL") || ss.getSheetByName("TRABAJADORES") || ss.getSheetByName("PERSONAL");
   if (sheetTrab) {
     var data = sheetTrab.getDataRange().getValues();
@@ -3519,7 +3508,6 @@ function procesarOperacionTrabajador(payload) {
     }
   }
 
-  // === GUARDAR RECIBO ===
   try {
     var sheetRecibos = ss.getSheetByName("RECIBOS_DETALLE");
     if (!sheetRecibos) {
@@ -3567,7 +3555,77 @@ function obtenerDetalleRecibo(payload) {
   return { status: "ERROR", mensaje: "Recibo no encontrado para el idTx: " + idTx };
 }
 
-// ESTA ES LA FUNCIÓN BUENA (COPIAR Y PEGAR)
+function registrarNuevoTrabajador(payload) {
+  var ss = obtenerSpreadsheet();
+  var sheetTrab = ss.getSheetByName("NOMINA_PERSONAL");
+  if (!sheetTrab) return { status: "ERROR", mensaje: "No existe NOMINA_PERSONAL" };
+
+  var cedula = (payload.cedula || "").toString().trim();
+  var nombre = (payload.nombre || "").toString().trim().toUpperCase();
+  var cargo = (payload.cargo || "").toString().trim();
+  var fechaIngreso = (payload.fechaIngreso || "").toString().trim();
+  var sueldoBase = limpiarNumero(payload.sueldoBase || 0);
+  var ayudaFamiliar = limpiarNumero(payload.ayudaFamiliar || 0);
+  var frecuencia = (payload.frecuencia || "Semanal").toString().trim();
+  var bonoAlimenticio = limpiarNumero(payload.bonoAlimenticio || 0);
+
+  if (cedula === "" || nombre === "") {
+    return { status: "ERROR", mensaje: "La cédula y el nombre son obligatorios." };
+  }
+
+  var data = sheetTrab.getDataRange().getValues();
+  var cedulaClean = cedula.replace(/[^0-9]/g, "");
+  for (var i = 1; i < data.length; i++) {
+    var cedFila = (data[i][2] || data[i][0] || "").toString().replace(/[^0-9]/g, "");
+    if (cedFila === cedulaClean && cedulaClean !== "") {
+      return { status: "ERROR", mensaje: "Ya existe un trabajador con esta cédula." };
+    }
+  }
+
+  sheetTrab.appendRow([
+    "",
+    nombre,
+    cedula,
+    cargo,
+    fechaIngreso,
+    sueldoBase,
+    ayudaFamiliar,
+    frecuencia,
+    "ACTIVO",
+    0,
+    bonoAlimenticio,
+    "",
+    "[]"
+  ]);
+
+  return { status: "SUCCESS", exito: true, mensaje: "Trabajador registrado exitosamente." };
+}
+
+function darDeBajaTrabajador(payload) {
+  var ss = obtenerSpreadsheet();
+  var sheetTrab = ss.getSheetByName("NOMINA_PERSONAL");
+  if (!sheetTrab) return { status: "ERROR", mensaje: "No existe NOMINA_PERSONAL" };
+
+  var cedula = (payload.cedula || "").toString().replace(/[^0-9]/g, "");
+  var fechaEgreso = (payload.fechaEgreso || "").toString().trim();
+
+  if (cedula === "" || fechaEgreso === "") {
+    return { status: "ERROR", mensaje: "Faltan datos para procesar la baja." };
+  }
+
+  var data = sheetTrab.getDataRange().getValues();
+  for (var i = 1; i < data.length; i++) {
+    var cedFila = (data[i][2] || data[i][0] || "").toString().replace(/[^0-9]/g, "");
+    if (cedFila === cedula) {
+      sheetTrab.getRange(i + 1, 9).setValue("INACTIVO");
+      sheetTrab.getRange(i + 1, 12).setValue(fechaEgreso);
+      return { status: "SUCCESS", exito: true, mensaje: "Trabajador dado de baja correctamente." };
+    }
+  }
+
+  return { status: "ERROR", mensaje: "Trabajador no encontrado." };
+}
+
 function _resolverTasas(payload) {
   var fechaOp = payload.fechaOperacion || Utilities.formatDate(new Date(), "America/Caracas", "yyyy-MM-dd");
   var hoy = Utilities.formatDate(new Date(), "America/Caracas", "yyyy-MM-dd");
@@ -3584,11 +3642,15 @@ function _resolverTasas(payload) {
   return { tasaUSD: tasaUSD, tasaUSDT: tasaUSDT };
 }
 
+// ============================================================================
+// 12. ESTADÍSTICAS
+// ============================================================================
+
 function _calcularEstadisticasRango(desde, hasta) {
   var ss = obtenerSpreadsheet();
   var sheetHist = ss.getSheetByName("HISTORIAL");
   var sheetDif = ss.getSheetByName("DIFERENCIAS_CAMBIARIAS");
-  
+
   var resultado = {
     ventas: 0, comisiones: 0, ventasNetas: 0,
     proveedores: 0, personal: 0, nomina: 0, servicios: 0, otros: 0, comprasDivisa: 0,
@@ -3596,69 +3658,63 @@ function _calcularEstadisticasRango(desde, hasta) {
     perdidaCambiariaUSD: 0, perdidaCambiariaBs: 0,
     ganancia: 0, margen: 0, movimientos: 0
   };
-  
+
   if (!sheetHist) return resultado;
   var lastRow = sheetHist.getLastRow();
   if (lastRow < 2) return resultado;
 
   var tz = "America/Caracas";
-  var data = sheetHist.getRange(2, 1, lastRow - 1, 16).getValues();
+  var data = sheetHist.getRange(2, 1, lastRow - 1, 19).getValues();
 
   for (var i = 0; i < data.length; i++) {
     var row = data[i];
     var idTx = row[0] ? row[0].toString().trim().toUpperCase() : "";
-    if (idTx.indexOf("TX-") !== 0) continue;
+    if (idTx.indexOf("TX-") !== 0 || idTx.indexOf("TX-AUDIT-") === 0) continue;
 
     var f = _normalizarFecha(row[1], tz);
     if (f === "" || f < desde || f > hasta) continue;
 
     resultado.movimientos++;
     var tipo = row[2] ? row[2].toString().toUpperCase() : "";
+    if (tipo === "OBSERVACION") continue;
+
     var monto = limpiarNumero(row[5]);
     var montoNeto = limpiarNumero(row[7]);
     var comision = limpiarNumero(row[8]);
     var concepto = row[9] ? row[9].toString().toUpperCase() : "";
     var categoria = row[12] ? row[12].toString().toUpperCase() : "";
+    var montoBsCol = (row[18] !== undefined && row[18] !== "") ? limpiarNumero(row[18]) : 0;
 
     var esIngreso = tipo.indexOf("INGRESO") === 0 || tipo.indexOf("CIERRE") === 0;
 
     if (esIngreso) {
-      // SOLO contamos como venta si es un CIERRE o si es un INGRESO categorizado explícitamente como VENTA
-      var esVentaReal = (tipo.indexOf("CIERRE") === 0) || 
+      var esVentaReal = (tipo.indexOf("CIERRE") === 0) ||
                         (tipo === "INGRESO" && (categoria === "VENTA" || categoria === "VENTAS"));
-      
+
       if (esVentaReal) {
         var brutoBs = (montoNeto > 0 ? montoNeto : monto) + comision;
         resultado.ventas += brutoBs;
         resultado.comisiones += comision;
       }
     } else {
-      var neto = montoNeto > 0 ? montoNeto : monto;
-      
+      var neto = montoBsCol > 0 ? montoBsCol : (montoNeto > 0 ? montoNeto : monto);
+
       if (tipo.indexOf("TRASPASO") === 0) {
-        resultado.gastosNoOperativos += comision; // Comisión de traspaso va a gasto financiero
+        resultado.gastosNoOperativos += comision;
         continue;
       }
 
-      // 1. EXCLUIMOS PRÉSTAMOS
       if (tipo.indexOf("PRESTAMO") === 0 || categoria === "PRESTAMO_TRABAJADOR") continue;
-      
-      // 2. EXCLUIMOS EL GASTO DE LA COMISIÓN DEL CIERRE PARA NO DOBLE CONTAR
       if (categoria === "GASTOS_BANCARIOS" && concepto.indexOf("COMISIÓN CIERRE") !== -1) continue;
-      
-      // 3. COMPRA DE DIVISAS (P2P): No es egreso, es cambio de activo. No afecta la ganancia.
+
       if (tipo.indexOf("COMPRA_DIVISA") === 0) {
-        // Solo registramos la comisión bancaria como gasto si existiera
         if (comision > 0) resultado.gastosNoOperativos += comision;
-        continue; // Sale del bucle sin sumar a totalEgresos
-      } 
-      
-      // 4. GASTOS NO OPERATIVOS
+        continue;
+      }
+
       if (categoria === "GASTO_FINANCIERO" || categoria === "IMPUESTOS" || categoria === "AJUSTE_CAJA" || categoria === "RETIRO_DUENO" || categoria === "GASTOS_PERSONALES") {
         resultado.gastosNoOperativos += neto;
-      } 
-      // 5. GASTOS OPERATIVOS REALES
-      else if (tipo.indexOf("NOMINA") !== -1 || tipo.indexOf("LIQUIDACION") !== -1 || tipo.indexOf("PAGO_NOMINA") !== -1) {
+      } else if (tipo.indexOf("NOMINA") !== -1 || tipo.indexOf("LIQUIDACION") !== -1 || tipo.indexOf("PAGO_NOMINA") !== -1) {
         resultado.nomina += neto;
         resultado.totalEgresos += neto;
       } else if (categoria === "PERSONAL") {
@@ -3694,8 +3750,6 @@ function _calcularEstadisticasRango(desde, hasta) {
   }
 
   resultado.ventasNetas = resultado.ventas - resultado.comisiones;
-  // La ganancia se calcula SOLO con egresos operativos reales y pérdida cambiaria.
-  // Las compras de divisas ya fueron ignoradas en el bucle.
   resultado.ganancia = resultado.ventasNetas - resultado.totalEgresos - resultado.perdidaCambiariaBs;
   resultado.margen = resultado.ventasNetas > 0 ? (resultado.ganancia / resultado.ventasNetas) * 100 : 0;
 
@@ -3717,7 +3771,6 @@ function obtenerEstadisticas(payload) {
 
   var actual = _calcularEstadisticasRango(desde, hasta);
 
-  // Calcular rango anterior de igual longitud
   var d1 = new Date(desde + "T12:00:00");
   var d2 = new Date(hasta + "T12:00:00");
   var dias = Math.round((d2.getTime() - d1.getTime()) / 86400000) + 1;
@@ -3728,7 +3781,6 @@ function obtenerEstadisticas(payload) {
 
   var anterior = _calcularEstadisticasRango(prevDesdeStr, prevHastaStr);
 
-  // Calcular variaciones %
   function varPct(act, ant) {
     if (ant <= 0) return act > 0 ? 100 : 0;
     return ((act - ant) / ant) * 100;
@@ -3754,1151 +3806,42 @@ function obtenerEstadisticas(payload) {
     }
   };
 }
-function limpiarSobranteFalso() {
-  var ss = SpreadsheetApp.getActiveSpreadsheet();
-  var sheetHist = ss.getSheetByName("HISTORIAL");
-  var sheetSaldos = ss.getSheetByName("SALDOS");
 
-  if (!sheetHist || !sheetSaldos) {
-    SpreadsheetApp.getUi().alert("No se encontraron las hojas.");
-    return;
-  }
-
-  var data = sheetHist.getDataRange().getValues();
-  var filaAEliminar = -1;
-  var montoFalso = 0;
-
-  // Buscamos la transacción exacta del error
-  for (var i = 0; i < data.length; i++) {
-    if (data[i][0] === "TX-143082294") {
-      filaAEliminar = i + 1;
-      montoFalso = data[i][5]; // El monto está en la columna F
-      break;
-    }
-  }
-
-  if (filaAEliminar !== -1) {
-    // 1. Borramos la fila de HISTORIAL
-    sheetHist.deleteRow(filaAEliminar);
-    
-    // 2. Restamos el dinero falso del saldo de Caja Efectivo Bs
-    var dataSaldos = sheetSaldos.getDataRange().getValues();
-    for (var j = 0; j < dataSaldos.length; j++) {
-      if (dataSaldos[j][0] === "Caja Efectivo Bs") {
-        var saldoActual = dataSaldos[j][1];
-        var nuevoSaldo = saldoActual - montoFalso;
-        sheetSaldos.getRange(j + 1, 2).setValue(nuevoSaldo);
-        break;
-      }
-    }
-    SpreadsheetApp.getUi().alert("✅ ¡Listo! Se borró el sobrante falso de " + montoFalso + " Bs y se corrigió el saldo de la Caja.");
-  } else {
-    SpreadsheetApp.getUi().alert("No se encontró el error. Quizás ya lo borraste.");
-  }
-}
-function TEST_SimularCierre() {
-  var payloadPrueba = {
-    fechaOperacion: Utilities.formatDate(new Date(), "America/Caracas", "yyyy-MM-dd"),
-    tasaUSD: 890.00,
-    tasaUSDT: 1000.00,
-    descuadreBs: 10.00, // Simulamos un descuadre de 10 Bs (menor a 50)
-    desglose: {
-      "Bancamiga": {
-        punto: 1000.00,
-        pagoMovil: 500.00,
-        comision1Activa: true,
-        comision2Activa: true
-      }
-    }
-  };
-  
-  var resultado = registrarCierreJornada(payloadPrueba);
-  Logger.log(resultado);
-}
-function PRUEBA_OPERACION_DESTINO() {
-  var payload = {
-    tipoOperacion: "EGRESO",
-    categoria: "Pago a Proveedores",
-    concepto: "Prueba de destino",
-    montoBsPagado: 10,
-    cuentaSalida: "Caja Efectivo Bs",
-    proveedor: "PROVEEDOR DE PRUEBA", // Simulamos que Flutter envía esto
-    tasaUSD: 890,
-    fechaOperacion: Utilities.formatDate(new Date(), "America/Caracas", "yyyy-MM-dd")
-  };
-  
-  var res = registrarOperacion(payload);
-  Logger.log(res);
-}
 // ============================================================================
-// 9. GESTIÓN DE TRABAJADORES (ALTA Y BAJA)
+// 13. ESTADO DE CUENTA, ESTADO FINANCIERO Y RESUMEN DIARIO POR CUENTA
 // ============================================================================
 
-function registrarNuevoTrabajador(payload) {
-  var ss = obtenerSpreadsheet();
-  var sheetTrab = ss.getSheetByName("NOMINA_PERSONAL");
-  if (!sheetTrab) return { status: "ERROR", mensaje: "No existe NOMINA_PERSONAL" };
-
-  var cedula = (payload.cedula || "").toString().trim();
-  var nombre = (payload.nombre || "").toString().trim().toUpperCase();
-  var cargo = (payload.cargo || "").toString().trim();
-  var fechaIngreso = (payload.fechaIngreso || "").toString().trim();
-  var sueldoBase = limpiarNumero(payload.sueldoBase || 0);
-  var ayudaFamiliar = limpiarNumero(payload.ayudaFamiliar || 0);
-  var frecuencia = (payload.frecuencia || "Semanal").toString().trim();
-  var bonoAlimenticio = limpiarNumero(payload.bonoAlimenticio || 0);
-
-  if (cedula === "" || nombre === "") {
-    return { status: "ERROR", mensaje: "La cédula y el nombre son obligatorios." };
-  }
-
-  // Validar que no exista la cédula
-  var data = sheetTrab.getDataRange().getValues();
-  var cedulaClean = cedula.replace(/[^0-9]/g, "");
-  for (var i = 1; i < data.length; i++) {
-    var cedFila = (data[i][2] || data[i][0] || "").toString().replace(/[^0-9]/g, "");
-    if (cedFila === cedulaClean && cedulaClean !== "") {
-      return { status: "ERROR", mensaje: "Ya existe un trabajador con esta cédula." };
-    }
-  }
-
-  // Insertar nueva fila (respetando el orden de tus columnas)
-  sheetTrab.appendRow([
-    "",               // Columna A (vacía o ID interno)
-    nombre,           // B: Nombre
-    cedula,           // C: Cédula
-    cargo,            // D: Cargo
-    fechaIngreso,     // E: Fecha Ingreso
-    sueldoBase,       // F: Sueldo Base
-    ayudaFamiliar,    // G: Ayuda Familiar
-    frecuencia,       // H: Frecuencia
-    "ACTIVO",         // I: Estado
-    0,                // J: Deuda
-    bonoAlimenticio,  // K: Bono Alimenticio
-    "",               // L: Fecha Egreso
-    "[]"              // M: Adicionales (JSON vacío)
-  ]);
-
-  return { status: "SUCCESS", exito: true, mensaje: "Trabajador registrado exitosamente." };
-}
-
-function darDeBajaTrabajador(payload) {
-  var ss = obtenerSpreadsheet();
-  var sheetTrab = ss.getSheetByName("NOMINA_PERSONAL");
-  if (!sheetTrab) return { status: "ERROR", mensaje: "No existe NOMINA_PERSONAL" };
-
-  var cedula = (payload.cedula || "").toString().replace(/[^0-9]/g, "");
-  var fechaEgreso = (payload.fechaEgreso || "").toString().trim();
-
-  if (cedula === "" || fechaEgreso === "") {
-    return { status: "ERROR", mensaje: "Faltan datos para procesar la baja." };
-  }
-
-  var data = sheetTrab.getDataRange().getValues();
-  for (var i = 1; i < data.length; i++) {
-    var cedFila = (data[i][2] || data[i][0] || "").toString().replace(/[^0-9]/g, "");
-    if (cedFila === cedula) {
-      // Columna I (índice 8) = Estado | Columna L (índice 11) = Fecha Egreso
-      sheetTrab.getRange(i + 1, 9).setValue("INACTIVO");
-      sheetTrab.getRange(i + 1, 12).setValue(fechaEgreso);
-      return { status: "SUCCESS", exito: true, mensaje: "Trabajador dado de baja correctamente." };
-    }
-  }
-
-  return { status: "ERROR", mensaje: "Trabajador no encontrado." };
-}
-
-function corregirSaldosUSDTV11() {
-  const hoja = SpreadsheetApp.getActiveSheet(); 
-  if (!hoja.getName().toUpperCase().includes("HISTORIAL")) return;
-
-  const ultimaFila = hoja.getLastRow();
-  if (ultimaFila < 2) return;
-
-  // Leemos de A a L
-  const datos = hoja.getRange(2, 1, ultimaFila - 1, 12).getValues(); 
-  let cambiados = 0;
-
-  for (let i = 0; i < datos.length; i++) {
-    let tipo = datos[i][2] ? datos[i][2].toString().toUpperCase() : ""; // C
-    let origen = datos[i][3] ? datos[i][3].toString().toUpperCase() : ""; // D
-    let destino = datos[i][4] ? datos[i][4].toString().toUpperCase() : ""; // E
-    let monto = Number(datos[i][5]) || 0; // F
-    let moneda = datos[i][6] ? datos[i][6].toString().toUpperCase() : ""; // G
-    let tasaUsdt = Number(datos[i][11]) || 0; // L
-
-    // Si es un INGRESO o EGRESO, y toca la cuenta USDT, pero está guardado como BS
-    if ((tipo === "INGRESO" || tipo === "EGRESO") && 
-        (origen.includes("USDT") || destino.includes("USDT")) && 
-        moneda === "BS") {
-      
-      // Si hay una tasa válida, convertimos el monto a USDT real
-      if (tasaUsdt > 0) {
-        let montoEnUSDT = monto / tasaUsdt;
-        
-        // Redondeamos a 2 decimales
-        datos[i][5] = Math.round(montoEnUSDT * 100) / 100; // MONTO (F)
-        datos[i][6] = "USDT"; // MONEDA (G)
-        
-        cambiados++;
-      }
-    }
-  }
-
-  if (cambiados > 0) {
-    // Escribimos solo F, G (MONTO y MONEDA)
-    let resultadosFG = [];
-    for (let i = 0; i < datos.length; i++) {
-      resultadosFG.push([datos[i][5], datos[i][6]]); 
-    }
-    hoja.getRange(2, 6, resultadosFG.length, 2).setValues(resultadosFG);
-    SpreadsheetApp.getUi().alert(`✅ Éxito. Se corrigieron ${cambiados} operaciones de USDT que estaban guardadas como Bs.`);
-  } else {
-    SpreadsheetApp.getUi().alert("No se encontraron operaciones de USDT con montos en Bs.");
-  }
-}
-function TEST_RegistrarOperacion() {
-  var payload = {
-    tipoOperacion: "EGRESO",
-    categoria: "GASTOS_PERSONALES",
-    concepto: "Prueba de error",
-    montoBsPagado: 10,
-    cuentaSalida: "Caja Efectivo Bs",
-    moneda: "BS",
-    tasaUSD: 1066.00,
-    tasaUSDT: 1140.00,
-    cuentasDesglose: [
-      { cuenta: "Caja Efectivo Bs", monto: 10, moneda: "BS", montoBs: 10 }
-    ],
-    comisionBs: 0,
-    metodoPago: "EFECTIVO",
-    fechaOperacion: Utilities.formatDate(new Date(), "America/Caracas", "yyyy-MM-dd")
-  };
-  
-  try {
-    var res = registrarOperacion(payload);
-    Logger.log("✅ RESULTADO OK: " + JSON.stringify(res));
-  } catch (error) {
-    Logger.log("❌ ERROR CAPTURADO: " + error.toString());
-    Logger.log("❌ LÍNEA DEL ERROR: " + error.stack);
-  }
-}
-function testHasLock() {
-  var lock = LockService.getScriptLock();
-  Logger.log("1. Antes de lock: " + lock.hasLock());
-  lock.waitLock(10000);
-  Logger.log("2. Después de lock: " + lock.hasLock());
-  Logger.log("3. En wrapper: " + lock.hasLock());
-  lock.releaseLock();
-  Logger.log("4. Después de release: " + lock.hasLock());
-}
-
-function migrarAuditLogConciliacion() {
-  var ss = obtenerSpreadsheet();
-  var sheet = ss.getSheetByName("AUDIT_LOG");
-  
-  if (!sheet) {
-    sheet = ss.insertSheet("AUDIT_LOG");
-    sheet.appendRow([
-      "timestamp", "accion", "idempotenciaKey", "idTxOriginal", "idTxIntentado", "detalle",
-      "monto_diff", "cuenta", "estado_conciliacion", "moneda"
-    ]);
-    sheet.getRange(1, 1, 1, 10).setFontWeight("bold");
-    Logger.log("✅ AUDIT_LOG creado con 10 columnas");
-    return;
-  }
-  
-  var headers = sheet.getRange(1, 1, 1, 10).getValues()[0];
-  var nuevasCols = [
-    { idx: 7,  nombre: "monto_diff" },
-    { idx: 8,  nombre: "cuenta" },
-    { idx: 9,  nombre: "estado_conciliacion" },
-    { idx: 10, nombre: "moneda" }
-  ];
-  
-  for (var i = 0; i < nuevasCols.length; i++) {
-    var col = nuevasCols[i];
-    if (!headers[col.idx - 1]) {
-      sheet.getRange(1, col.idx).setValue(col.nombre).setFontWeight("bold");
-    }
-  }
-  Logger.log("✅ AUDIT_LOG extendido a 10 columnas");
-}
-
-// ═══════════════════════════════════════════════════════════════════
-// A3 — HELPERS DE CONCILIACIÓN
-// ═══════════════════════════════════════════════════════════════════
-
-function _getConfigConciliacion() {
-  var props = PropertiesService.getScriptProperties();
-  return {
-    cap:      parseFloat(props.getProperty("CONCILIACION_UMBRAL_TOPE")     || "10000"),
-    revision: parseFloat(props.getProperty("CONCILIACION_UMBRAL_REVISION") || "1000")
-  };
-}
-
-function _calcularUmbralEfectivo(saldoSistemaBs) {
-  var cfg = _getConfigConciliacion();
-  var umbralAbs = 50.0;
-  var umbralRel = Math.abs(saldoSistemaBs) * 0.001;
-  return Math.min(Math.max(umbralAbs, umbralRel), cfg.cap);
-}
-
-function _clasificarDiferencias(diferencias, monedas, tasaUSD, tasaUSDT) {
-  var cfg = _getConfigConciliacion();
-  var autoAjustables = [];
-  var incidentes = [];
-  
-  for (var i = 0; i < diferencias.length; i++) {
-    var d = diferencias[i];
-    var moneda = monedas[d.cuenta] || "Bs";
-    var tasaConv = 1;
-    if (moneda === "$" && tasaUSD > 0) tasaConv = tasaUSD;
-    else if (moneda === "₮" && tasaUSDT > 0) tasaConv = tasaUSDT;
-    
-    var saldoSistemaBs = Math.abs(d.enSistema) * tasaConv;
-    var diffBs = Math.abs(d.diferencia) * tasaConv;
-    var umbralEfectivoBs = _calcularUmbralEfectivo(saldoSistemaBs);
-    
-    var item = {
-      cuenta: d.cuenta,
-      enSistema: d.enSistema,
-      enReal: d.enReal,
-      diferencia: d.diferencia,
-      moneda: moneda,
-      diffBs: diffBs,
-      umbralEfectivoBs: umbralEfectivoBs,
-      requiereRevision: diffBs > cfg.revision
-    };
-    
-    if (diffBs <= umbralEfectivoBs) {
-      autoAjustables.push(item);
-    } else {
-      incidentes.push(item);
-    }
-  }
-  return { autoAjustables: autoAjustables, incidentes: incidentes };
-}
-
-function _conciliacionYaProcesada(idempotenciaKey) {
-  if (!idempotenciaKey) return null;
-  var ss = obtenerSpreadsheet();
-  var sheet = ss.getSheetByName("AUDIT_LOG");
-  if (!sheet) return null;
-  var lastRow = sheet.getLastRow();
-  if (lastRow < 2) return null;
-  
-  var data = sheet.getRange(2, 1, lastRow - 1, 10).getValues();
-  for (var i = 0; i < data.length; i++) {
-    var keyFila = data[i][2] ? data[i][2].toString().trim() : "";
-    if (keyFila !== idempotenciaKey) continue;
-    var accion = data[i][1] ? data[i][1].toString() : "";
-    if (accion.indexOf("CONCILIACION") === -1 && accion.indexOf("AUTO_AJUSTE") === -1) continue;
-    return {
-      accion: accion,
-      estado: data[i][8] ? data[i][8].toString() : "",
-      cuenta: data[i][7] ? data[i][7].toString() : "",
-      montoDiff: data[i][6] || 0,
-      moneda: data[i][9] ? data[i][9].toString() : ""
-    };
-  }
-  return null;
-}
-
-function _registrarIncidenteAUDIT(incidente, idempotenciaKey) {
-  try {
-    var ss = obtenerSpreadsheet();
-    var sheet = ss.getSheetByName("AUDIT_LOG");
-    if (!sheet) return;
-    sheet.appendRow([
-      new Date(),
-      "INCIDENTE_CONCILIACION",
-      idempotenciaKey,
-      "", "",
-      "Diferencia " + incidente.diferencia.toFixed(2) + " " + incidente.moneda +
-        " excede umbral " + incidente.umbralEfectivoBs.toFixed(2) + " Bs",
-      incidente.diferencia,
-      incidente.cuenta,
-      "INCIDENTE_PENDIENTE",
-      incidente.moneda
-    ]);
-  } catch (e) { Logger.log("Error AUDIT_LOG incidente: " + e); }
-}
-
-function _registrarAutoAjusteAUDIT(auto, idempotenciaKey, idTx) {
-  try {
-    var ss = obtenerSpreadsheet();
-    var sheet = ss.getSheetByName("AUDIT_LOG");
-    if (!sheet) return;
-    var estado = auto.requiereRevision ? "AUTO_AJUSTADO_REVISAR" : "AUTO_AJUSTADO";
-    sheet.appendRow([
-      new Date(),
-      "AUTO_AJUSTE_CONCILIACION",
-      idempotenciaKey,
-      idTx, "",
-      "Diferencia " + auto.diferencia.toFixed(2) + " " + auto.moneda +
-        " dentro de umbral " + auto.umbralEfectivoBs.toFixed(2) + " Bs",
-      auto.diferencia,
-      auto.cuenta,
-      estado,
-      auto.moneda
-    ]);
-  } catch (e) { Logger.log("Error AUDIT_LOG auto-ajuste: " + e); }
-}
-
-function auditarIntegridadSaldos(dryRun) {
-  if (dryRun === undefined) dryRun = true;
-
-  var ss = obtenerSpreadsheet();
-  var sheetSaldos = ss.getSheetByName("SALDOS");
-  var sheetHist = ss.getSheetByName("HISTORIAL");
-
-  if (!sheetSaldos || !sheetHist) {
-    return { status: "ERROR", mensaje: "Faltan pestañas SALDOS o HISTORIAL" };
-  }
-
-  var saldosSistema = {};
-  var lastS = sheetSaldos.getLastRow();
-  if (lastS >= 2) {
-    var dataS = sheetSaldos.getRange(2, 1, lastS - 1, 2).getValues();
-    for (var i = 0; i < dataS.length; i++) {
-      var cta = dataS[i][0] ? dataS[i][0].toString().trim() : "";
-      if (cta) saldosSistema[cta] = _r2(limpiarNumero(dataS[i][1]));
-    }
-  }
-
-  var saldosTeoricos = {};
-  for (var c in saldosSistema) {
-    saldosTeoricos[c] = 0;
-  }
-
-  var lastH = sheetHist.getLastRow();
-  if (lastH >= 2) {
-    var dataH = sheetHist.getRange(2, 1, lastH - 1, 16).getValues();
-    for (var j = 0; j < dataH.length; j++) {
-      var row = dataH[j];
-      var idTx = row[0] ? row[0].toString().trim().toUpperCase() : "";
-      if (idTx.indexOf("TX-") !== 0) continue;
-
-      var tipo = row[2] ? row[2].toString().toUpperCase() : "";
-      var origen = row[3] ? row[3].toString().trim() : "";
-      var destino = row[4] ? row[4].toString().trim() : "";
-      var monto = _r2(limpiarNumero(row[5]));
-      var moneda = row[6] ? row[6].toString().toUpperCase().trim() : "BS";
-      var montoBs = _r2(limpiarNumero(row[7]));
-      var comision = _r2(limpiarNumero(row[8]));
-      var concepto = row[9] ? row[9].toString() : "";
-      var tasa = _r2(limpiarNumero(row[10]));
-
-      var mov = {
-        tipo: tipo,
-        origen: origen,
-        destino: destino,
-        monto: monto,
-        moneda: moneda,
-        montoNeto: montoBs,
-        comision: comision,
-        concepto: concepto,
-        tasa: tasa,
-        tasaUSD: tasa,
-        tasaUSDT: _r2(limpiarNumero(row[11]))
-      };
-
-      var deltas = _obtenerCuentasDeMovimiento(mov);
-      for (var k = 0; k < deltas.length; k++) {
-        var itemDelta = deltas[k];
-        var ctaKey = itemDelta.cuenta;
-        if (!ctaKey) continue;
-
-        var ctaEncontrada = null;
-        var keyCleanBuscada = ctaKey.toUpperCase().replace(/[_ ]/g, "");
-        for (var cNombre in saldosTeoricos) {
-          if (cNombre.toUpperCase().replace(/[_ ]/g, "") === keyCleanBuscada) {
-            ctaEncontrada = cNombre;
-            break;
-          }
-        }
-
-        if (!ctaEncontrada) {
-          ctaEncontrada = ctaKey;
-          saldosTeoricos[ctaEncontrada] = 0;
-        }
-
-        saldosTeoricos[ctaEncontrada] = _r2(saldosTeoricos[ctaEncontrada] + itemDelta.delta);
-      }
-    }
-  }
-
-  var discrepancias = [];
-  var todasCuentasMap = {};
-  for (var c1 in saldosSistema) todasCuentasMap[c1] = true;
-  for (var c2 in saldosTeoricos) todasCuentasMap[c2] = true;
-
-  for (var ctaNombre in todasCuentasMap) {
-    var sSis = saldosSistema[ctaNombre] !== undefined ? saldosSistema[ctaNombre] : 0;
-    var sTeor = saldosTeoricos[ctaNombre] !== undefined ? _r2(saldosTeoricos[ctaNombre]) : 0;
-    var diff = _r2(sSis - sTeor);
-
-    if (Math.abs(diff) > 0.01) {
-      discrepancias.push({
-        cuenta: ctaNombre,
-        saldoSistema: sSis,
-        saldoTeorico: sTeor,
-        diferencia: diff
-      });
-    }
-  }
-
-  var reporte = {
-    status: discrepancias.length === 0 ? "SUCCESS" : "ALERTA_DISCREPANCIA",
-    dryRun: true,
-    discrepanciasCount: discrepancias.length,
-    discrepancias: discrepancias,
-    mensaje: discrepancias.length === 0
-      ? "Auditoría de integridad de saldos: 0 discrepancias detectadas."
-      : "ALERTA: Se detectaron " + discrepancias.length + " discrepancia(s)."
-  };
-
-  Logger.log(JSON.stringify(reporte));
-  return reporte;
-}
-function _obtenerCuentasDeMovimiento(mov) {
-  var tipo = (mov.tipo || "").toUpperCase();
-  var deltas = [];
-
-  if (tipo.indexOf("COMPRA_DIVISA") === 0) {
-    var origen = mov.origen;
-    var destino = mov.destino;
-    var montoOrig = _r2(mov.monto);
-    var tasa = _r2(mov.tasaUSD || mov.tasa || 0);
-
-    var montoDivisa = 0;
-    var matchDiv = (mov.concepto || "").match(/Compra\s+([\d.,]+)/i) || (mov.concepto || "").match(/([\d.,]+)\s+([A-Z]+)\s+a\s+tasa/i);
-    if (matchDiv) {
-      montoDivisa = _r2(limpiarNumero(matchDiv[1]));
-    } else if (tasa > 0) {
-      montoDivisa = _r2(montoOrig / tasa);
-    }
-
-    if (origen) deltas.push({ cuenta: origen, delta: -montoOrig });
-    if (destino && montoDivisa > 0) deltas.push({ cuenta: destino, delta: +montoDivisa });
-    return deltas;
-  }
-
-  if (tipo.indexOf("CIERRE_POS") === 0 || tipo.indexOf("CIERRE_PAGO_MOVIL") === 0 || tipo.indexOf("CIERRE") === 0) {
-    if (mov.destino) {
-      deltas.push({ cuenta: mov.destino, delta: +_r2(mov.monto) });
-    }
-    return deltas;
-  }
-
-  if (tipo.indexOf("GASTO") === 0 || tipo.indexOf("EGRESO") === 0 || tipo.indexOf("CARGO") === 0 || tipo.indexOf("FALTANTE") === 0 || tipo.indexOf("PAGO_NOMINA") === 0 || tipo.indexOf("LIQUIDACION") === 0 || tipo.indexOf("PRESTAMO") === 0) {
-    var montoTotal = _r2(mov.monto);
-    var comisionTotal = _r2(mov.comision || 0);
-    if (mov.origen && mov.origen !== "VARIAS" && mov.origen !== "Gastos Bancarios") {
-      var ctaInfo = buscarCuenta(mov.origen);
-      var comApl = comisionTotal;
-      if (ctaInfo.moneda === "USD" && mov.tasaUSD > 0) comApl = comApl / mov.tasaUSD;
-      else if (ctaInfo.moneda === "USDT" && mov.tasaUSDT > 0) comApl = comApl / mov.tasaUSDT;
-      deltas.push({ cuenta: mov.origen, delta: -_r2(montoTotal + comApl) });
-    }
-    if (tipo.indexOf("GASTO") === 0 && mov.origen === "Gastos Bancarios") {
-      deltas.push({ cuenta: "Gastos Bancarios", delta: +montoTotal });
-    }
-    return deltas;
-  }
-
-  if (tipo.indexOf("INGRESO") === 0 || tipo.indexOf("SOBRANTE") === 0) {
-    if (mov.destino && mov.destino !== "VARIAS") {
-      deltas.push({ cuenta: mov.destino, delta: +_r2(mov.monto) });
-    }
-    return deltas;
-  }
-
-  if (tipo.indexOf("TRASPASO") === 0) {
-    var matchE = (mov.concepto || "").match(/Enviado:\s*([\d.,]+)/i);
-    var matchR = (mov.concepto || "").match(/Recibido:\s*([\d.,]+)/i);
-    var matchC = (mov.concepto || "").match(/Com:\s*([\d.,]+)/i);
-
-    var enviado = matchE ? _r2(limpiarNumero(matchE[1])) : _r2(mov.monto);
-    var recibido = matchR ? _r2(limpiarNumero(matchR[1])) : _r2(mov.montoNeto > 0 ? mov.montoNeto : mov.monto);
-    var comision = matchC ? _r2(limpiarNumero(matchC[1])) : _r2(mov.comision || 0);
-
-    if (mov.origen) deltas.push({ cuenta: mov.origen, delta: -_r2(enviado + comision) });
-    if (mov.destino) deltas.push({ cuenta: mov.destino, delta: +recibido });
-    return deltas;
-  }
-
-  return deltas;
-}
-// ============================================================================
-// SCRIPT DE PREPARACIÓN - PASO 1 Y 2
-// Ejecutar UNA SOLA VEZ desde el editor de Apps Script.
-// Crea: Backup de HISTORIAL + Hoja CONFIG_CUENTAS + Hoja TIPOS_OPERACION
-// No modifica datos existentes. No toca la app.
-// ============================================================================
-
-function PASO_1_Y_2_PREPARAR_SISTEMA() {
-  var ss = obtenerSpreadsheet();
-  var fechaHoy = Utilities.formatDate(new Date(), "America/Caracas", "yyyy-MM-dd_HHmmss");
-  var log = [];
-
-  // ---------- PASO 1: BACKUP DE HISTORIAL ----------
-  var sheetHist = ss.getSheetByName("HISTORIAL");
-  if (!sheetHist) {
-    return { status: "ERROR", mensaje: "No existe la hoja HISTORIAL. Abortado." };
-  }
-
-  var nombreBackup = "HISTORIAL_BACKUP_" + fechaHoy;
-  // Evitar duplicar si ya existe
-  if (ss.getSheetByName(nombreBackup)) {
-    log.push("⚠️ Ya existía " + nombreBackup + " (no se duplica).");
-  } else {
-    var copia = sheetHist.copyTo(ss);
-    copia.setName(nombreBackup);
-    log.push("✅ Backup creado: " + nombreBackup + " (" + sheetHist.getLastRow() + " filas).");
-  }
-
-  // ---------- PASO 2A: HOJA CONFIG_CUENTAS ----------
+function _cargarCatalogoCuentas(ss) {
   var sheetCuentas = ss.getSheetByName("CONFIG_CUENTAS");
-  if (!sheetCuentas) {
-    sheetCuentas = ss.insertSheet("CONFIG_CUENTAS");
-    sheetCuentas.appendRow([
-      "ID_CUENTA", "NOMBRE_ACTUAL", "TIPO", "MONEDA", "ACTIVA", "NOTAS"
-    ]);
+  var porId = {};
+  var nombreAId = {};
+  if (!sheetCuentas) return { porId: porId, nombreAId: nombreAId };
 
-    var cuentas = [
-      ["CTA-01", "BNC",              "BANCO",  "BS",   "SI", ""],
-      ["CTA-02", "BBVA",             "BANCO",  "BS",   "SI", ""],
-      ["CTA-03", "Banesco",          "BANCO",  "BS",   "SI", ""],
-      ["CTA-04", "Bancamiga",        "BANCO",  "BS",   "SI", ""],
-      ["CTA-05", "BDV",              "BANCO",  "BS",   "SI", ""],
-      ["CTA-06", "Caja Efectivo Bs", "CAJA",   "BS",   "SI", ""],
-      ["CTA-07", "Efectivo USD",     "CAJA",   "USD",  "SI", ""],
-      ["CTA-08", "USDT",             "CRIPTO", "USDT", "SI", ""]
-    ];
-
-    sheetCuentas.getRange(2, 1, cuentas.length, 6).setValues(cuentas);
-    sheetCuentas.getRange(1, 1, 1, 6).setFontWeight("bold");
-    sheetCuentas.setFrozenRows(1);
-    log.push("✅ Hoja CONFIG_CUENTAS creada con " + cuentas.length + " cuentas.");
-  } else {
-    log.push("⚠️ Ya existía CONFIG_CUENTAS (no se sobrescribe).");
-  }
-
-  // ---------- PASO 2B: HOJA TIPOS_OPERACION ----------
-  var sheetTipos = ss.getSheetByName("TIPOS_OPERACION");
-  if (!sheetTipos) {
-    sheetTipos = ss.insertSheet("TIPOS_OPERACION");
-    sheetTipos.appendRow([
-      "ID_TIPO", "NOMBRE_TIPO", "NATURALEZA", "AFECTA_SALDO", "NOTAS"
-    ]);
-
-    var tipos = [
-      ["T-01", "VENTA_POS",            "INGRESO", "SI", "Entrada por punto de venta"],
-      ["T-02", "VENTA_PAGO_MOVIL",     "INGRESO", "SI", "Entrada por pago móvil"],
-      ["T-03", "COBRO_CLIENTE",        "INGRESO", "SI", "Cliente paga deuda"],
-      ["T-04", "DEVOLUCION",           "INGRESO", "SI", "Reverso de egreso"],
-      ["T-05", "TRASPASO",             "NEUTRO",  "SI", "Mueve entre cuentas propias"],
-      ["T-06", "COMPRA_DIVISA",        "NEUTRO",  "SI", "Cambio de moneda"],
-      ["T-07", "AJUSTE",               "NEUTRO",  "SI", "Cuadre de saldo"],
-      ["T-08", "PAGO_PROVEEDOR",       "EGRESO",  "SI", "Pago de mercancía"],
-      ["T-09", "PAGO_NOMINA",          "EGRESO",  "SI", "Pago de personal"],
-      ["T-10", "PRESTAMO_TRABAJADOR",  "EGRESO",  "SI", "Préstamo a empleado"],
-      ["T-11", "GASTO_OPERATIVO",      "EGRESO",  "SI", "Luz, agua, alquiler"],
-      ["T-12", "PAGO_SERVICIOS",       "EGRESO",  "SI", "Tigo, Seniat, etc."],
-      ["T-13", "COMISION_BANCARIA",    "EGRESO",  "SI", "Comisiones de banco"],
-      ["T-14", "FALTANTE_CAJA",        "EGRESO",  "NO", "Faltantes en cierre (auditoría)"]
-    ];
-
-    sheetTipos.getRange(2, 1, tipos.length, 5).setValues(tipos);
-    sheetTipos.getRange(1, 1, 1, 5).setFontWeight("bold");
-    sheetTipos.setFrozenRows(1);
-    log.push("✅ Hoja TIPOS_OPERACION creada con " + tipos.length + " tipos.");
-  } else {
-    log.push("⚠️ Ya existía TIPOS_OPERACION (no se sobrescribe).");
-  }
-
-  // ---------- REPORTE ----------
-  var reporte = "RESULTADO:\n" + log.join("\n");
-  Logger.log(reporte);
-  return { status: "SUCCESS", mensaje: reporte, detalle: log };
-}
-
-// ============================================================================
-// SCRIPT DE MIGRACIÓN - PASO 3
-// Ejecutar UNA SOLA VEZ. Agrega 3 columnas al HISTORIAL y las llena.
-// No modifica ni borra columnas existentes.
-// ============================================================================
-
-function PASO_3_MIGRAR_HISTORIAL() {
-  var ss = obtenerSpreadsheet();
-  var sheetHist = ss.getSheetByName("HISTORIAL");
-  var sheetCuentas = ss.getSheetByName("CONFIG_CUENTAS");
-  var sheetTipos = ss.getSheetByName("TIPOS_OPERACION");
-
-  if (!sheetHist) return { status: "ERROR", mensaje: "No existe HISTORIAL" };
-  if (!sheetCuentas) return { status: "ERROR", mensaje: "No existe CONFIG_CUENTAS" };
-  if (!sheetTipos) return { status: "ERROR", mensaje: "No existe TIPOS_OPERACION" };
-
-  // --- 1. Leer catálogos ---
-  var cuentasData = sheetCuentas.getDataRange().getValues(); // [ID, NOMBRE, TIPO, MONEDA, ACTIVA, NOTAS]
-  var mapaCuentas = {};
-  for (var i = 1; i < cuentasData.length; i++) {
-    var nombre = (cuentasData[i][1] || "").toString().trim().toUpperCase();
-    var id = (cuentasData[i][0] || "").toString().trim();
-    if (nombre && id) mapaCuentas[nombre] = id;
-  }
-
-  var tiposData = sheetTipos.getDataRange().getValues(); // [ID, NOMBRE, NATURALEZA, AFECTA, NOTAS]
-  var mapaTipos = {};
-  for (var j = 1; j < tiposData.length; j++) {
-    var nombreT = (tiposData[j][1] || "").toString().trim().toUpperCase();
-    var idT = (tiposData[j][0] || "").toString().trim();
-    if (nombreT && idT) mapaTipos[nombreT] = idT;
-  }
-
-  // --- 2. Detectar columnas nuevas ---
-  var lastCol = sheetHist.getLastColumn();
-  var headers = sheetHist.getRange(1, 1, 1, lastCol).getValues()[0];
-  
-  var colCuentaOrigen = -1, colCuentaDestino = -1, colTipoOpId = -1;
-  
-  for (var h = 0; h < headers.length; h++) {
-    var hh = (headers[h] || "").toString().trim().toUpperCase();
-    if (hh === "CUENTA_ID_ORIGEN") colCuentaOrigen = h + 1;
-    if (hh === "CUENTA_ID_DESTINO") colCuentaDestino = h + 1;
-    if (hh === "TIPO_OPERACION_ID") colTipoOpId = h + 1;
-  }
-
-  // --- 3. Crear columnas si no existen ---
-  var nextCol = lastCol + 1;
-  if (colCuentaOrigen === -1) {
-    sheetHist.getRange(1, nextCol).setValue("CUENTA_ID_ORIGEN");
-    colCuentaOrigen = nextCol; nextCol++;
-  }
-  if (colCuentaDestino === -1) {
-    sheetHist.getRange(1, nextCol).setValue("CUENTA_ID_DESTINO");
-    colCuentaDestino = nextCol; nextCol++;
-  }
-  if (colTipoOpId === -1) {
-    sheetHist.getRange(1, nextCol).setValue("TIPO_OPERACION_ID");
-    colTipoOpId = nextCol; nextCol++;
-  }
-
-  // Estilo de encabezados
-  sheetHist.getRange(1, colCuentaOrigen, 1, 3).setFontWeight("bold").setBackground("#FFF2CC");
-
-  // --- 4. Migrar fila por fila ---
-  var lastRow = sheetHist.getLastRow();
-  if (lastRow < 2) return { status: "SUCCESS", mensaje: "HISTORIAL vacío." };
-
-  // Leer columnas clave: ID(1), TIPO(3), ORIGEN(4), DESTINO(5)
-  var rangoLectura = sheetHist.getRange(2, 1, lastRow - 1, 5).getValues();
-
-  var resultadosCuentaO = [];
-  var resultadosCuentaD = [];
-  var resultadosTipoOp = [];
-
-  var contCuentaO = 0, contCuentaD = 0, contTipoOp = 0;
-  var revCuentaO = 0, revCuentaD = 0, revTipoOp = 0;
-
-  // Función auxiliar para limpiar texto
-  var limpiar = function(txt) {
-    return (txt || "").toString().toUpperCase().trim()
-      .replace(/\s+/g, " ")
-      .replace(/[|]/g, "")
-      .replace(/\[.*?\]/g, "");
-  };
-
-  for (var r = 0; r < rangoLectura.length; r++) {
-    var fila = rangoLectura[r];
-    var idTx = (fila[0] || "").toString().trim();
-    var tipo = (fila[2] || "").toString().toUpperCase();
-    var origenRaw = (fila[3] || "").toString();
-    var destinoRaw = (fila[4] || "").toString();
-
-    // --- Clasificar ORIGEN ---
-    var idOrigen = "";
-    var origenClean = limpiar(origenRaw);
-    
-    // Buscar coincidencia exacta primero
-    if (mapaCuentas[origenClean]) {
-      idOrigen = mapaCuentas[origenClean];
-    } else {
-      // Buscar coincidencia parcial (ej. "Bancamiga | BBVA" contiene "BANCAMIGA")
-      for (var nombreC in mapaCuentas) {
-        if (origenClean.indexOf(nombreC) !== -1) {
-          idOrigen = mapaCuentas[nombreC];
-          break;
-        }
-      }
-    }
-
-    if (idOrigen === "") {
-      // Si el origen es un concepto (Cierre Jornada, PERSONAL, VENTAS/COBROS) y el destino es una cuenta real, asignar al destino
-      if (tipo.indexOf("CIERRE") !== -1 || origenClean === "CIERRE JORNADA") {
-        idOrigen = "N/A"; // El origen real está en destino
-      } else {
-        idOrigen = "REVISAR";
-        revCuentaO++;
-      }
-    } else {
-      contCuentaO++;
-    }
-
-    // --- Clasificar DESTINO ---
-    var idDestino = "";
-    var destinoClean = limpiar(destinoRaw);
-    
-    if (mapaCuentas[destinoClean]) {
-      idDestino = mapaCuentas[destinoClean];
-    } else {
-      for (var nombreD in mapaCuentas) {
-        if (destinoClean.indexOf(nombreD) !== -1) {
-          idDestino = mapaCuentas[nombreD];
-          break;
-        }
-      }
-    }
-
-    if (idDestino === "") {
-      // Si el destino es un proveedor (POLLO, DIALCA) o categoría (VENTAS/COBROS)
-      if (tipo.indexOf("CIERRE") !== -1 || tipo.indexOf("INGRESO") !== -1 || tipo.indexOf("TRASPASO") !== -1) {
-         // En estos casos el destino debería ser una cuenta, si no se encontró es un texto sucio
-         idDestino = "REVISAR";
-         revCuentaD++;
-      } else {
-         // EGRESO con destino proveedor (POLLO). El origen ya es la cuenta real.
-         idDestino = "N/A"; 
-      }
-    } else {
-      contCuentaD++;
-    }
-
-    // --- Clasificar TIPO_OPERACION ---
-    var idTipoOp = "";
-    var tipoUpper = tipo;
-    
-    // Buscar coincidencia en el catálogo
-    if (mapaTipos[tipoUpper]) {
-      idTipoOp = mapaTipos[tipoUpper];
-      contTipoOp++;
-    } else {
-      // Mapeos especiales (traducción de lo viejo a lo nuevo)
-      if (tipoUpper.indexOf("CIERRE_POS") === 0) idTipoOp = mapaTipos["VENTA_POS"] || "REVISAR";
-      else if (tipoUpper.indexOf("CIERRE_PAGO_MOVIL") === 0) idTipoOp = mapaTipos["VENTA_PAGO_MOVIL"] || "REVISAR";
-      else if (tipoUpper.indexOf("EGRESO") !== -1 || tipoUpper.indexOf("GASTO") !== -1) idTipoOp = mapaTipos["GASTO_OPERATIVO"] || "REVISAR"; // Por defecto
-      else if (tipoUpper.indexOf("INGRESO") !== -1 || tipoUpper.indexOf("SOBRANTE") !== -1) idTipoOp = mapaTipos["COBRO_CLIENTE"] || "REVISAR"; // Por defecto
-      else if (tipoUpper.indexOf("COMPRA_DIVISA") === 0) idTipoOp = mapaTipos["COMPRA_DIVISA"] || "REVISAR";
-      else if (tipoUpper.indexOf("TRASPASO") === 0) idTipoOp = mapaTipos["TRASPASO"] || "REVISAR";
-      
-      if (idTipoOp === "" || idTipoOp === "REVISAR") {
-        idTipoOp = "REVISAR";
-        revTipoOp++;
-      } else {
-        contTipoOp++;
-      }
-    }
-
-    resultadosCuentaO.push([idOrigen]);
-    resultadosCuentaD.push([idDestino]);
-    resultadosTipoOp.push([idTipoOp]);
-  }
-
-  // --- 5. Escribir resultados en las columnas nuevas ---
-  if (resultadosCuentaO.length > 0) {
-    sheetHist.getRange(2, colCuentaOrigen, resultadosCuentaO.length, 1).setValues(resultadosCuentaO);
-    sheetHist.getRange(2, colCuentaDestino, resultadosCuentaD.length, 1).setValues(resultadosCuentaD);
-    sheetHist.getRange(2, colTipoOpId, resultadosTipoOp.length, 1).setValues(resultadosTipoOp);
-  }
-
-  var reporte = "RESULTADO:\n" +
-    "Total filas procesadas: " + rangoLectura.length + "\n" +
-    "--- ORIGEN ---\n" +
-    "Clasificados OK: " + contCuentaO + "\n" +
-    "Marcados REVISAR: " + revCuentaO + "\n" +
-    "--- DESTINO ---\n" +
-    "Clasificados OK: " + contCuentaD + "\n" +
-    "Marcados REVISAR: " + revCuentaD + "\n" +
-    "--- TIPO OPERACIÓN ---\n" +
-    "Clasificados OK: " + contTipoOp + "\n" +
-    "Marcados REVISAR: " + revTipoOp + "\n" +
-    "Revisa las celdas que digan REVISAR para corregirlas manualmente.";
-
-  Logger.log(reporte);
-  return { status: "SUCCESS", mensaje: reporte };
-}
-
-// ============================================================================
-// SCRIPT DE DIAGNÓSTICO - PASO 4
-// Solo LEE y REPORTA. No modifica nada.
-// Ejecutar: PASO_4_DIAGNOSTICO_REVISAR
-// ============================================================================
-
-function PASO_4_DIAGNOSTICO_REVISAR() {
-  var ss = obtenerSpreadsheet();
-  var sheetHist = ss.getSheetByName("HISTORIAL");
-  if (!sheetHist) return { status: "ERROR", mensaje: "No existe HISTORIAL" };
-
-  var lastRow = sheetHist.getLastRow();
-  var lastCol = sheetHist.getLastColumn();
-  var headers = sheetHist.getRange(1, 1, 1, lastCol).getValues()[0];
-
-  var colOrigen = -1, colDestino = -1, colCuentaO = -1, colCuentaD = -1;
-
-  for (var h = 0; h < headers.length; h++) {
-    var hh = (headers[h] || "").toString().trim().toUpperCase();
-    if (hh === "ORIGEN") colOrigen = h + 1;
-    if (hh === "DESTINO") colDestino = h + 1;
-    if (hh === "CUENTA_ID_ORIGEN") colCuentaO = h + 1;
-    if (hh === "CUENTA_ID_DESTINO") colCuentaD = h + 1;
-  }
-
-  if (colOrigen === -1 || colCuentaO === -1) {
-    return { status: "ERROR", mensaje: "Faltan columnas ORIGEN o CUENTA_ID_ORIGEN." };
-  }
-
-  var data = sheetHist.getRange(2, 1, lastRow - 1, Math.max(colOrigen, colCuentaO)).getValues();
-  var conteoOrigen = {};
-  var conteoDestino = {};
-
-  for (var i = 0; i < data.length; i++) {
-    var row = data[i];
-    var origenTexto = (row[colOrigen - 1] || "").toString().trim();
-    var idOrigen = (row[colCuentaO - 1] || "").toString().trim();
-
-    if (idOrigen === "REVISAR" || idOrigen === "") {
-      if (!conteoOrigen[origenTexto]) conteoOrigen[origenTexto] = 0;
-      conteoOrigen[origenTexto]++;
-    }
-  }
-
-  // Armar reporte ordenado por cantidad (descendente)
-  var lista = [];
-  for (var k in conteoOrigen) {
-    lista.push({ texto: k, cantidad: conteoOrigen[k] });
-  }
-  lista.sort(function(a, b) { return b.cantidad - a.cantidad; });
-
-  var reporte = "RESULTADO: ORÍGENES PENDIENTES DE REVISAR\n";
-  reporte += "========================================\n";
-  for (var l = 0; l < lista.length; l++) {
-    reporte += lista[l].cantidad + " filas  |  Origen: '" + lista[l].texto + "'\n";
-  }
-  reporte += "\nTOTAL: " + lista.length + " textos distintos a revisar.";
-
-  Logger.log(reporte);
-  return { status: "SUCCESS", mensaje: reporte, lista: lista };
-}
-
-// ============================================================================
-// SCRIPT DE LIMPIEZA - PASO 5
-// Corrige los 4 patrones detectados. NO toca "VARIAS".
-// Ejecutar: PASO_5_LIMPIAR_REVISAR
-// ============================================================================
-
-function PASO_5_LIMPIAR_REVISAR() {
-  var ss = obtenerSpreadsheet();
-  var sheetHist = ss.getSheetByName("HISTORIAL");
-  if (!sheetHist) return { status: "ERROR", mensaje: "No existe HISTORIAL" };
-
-  var lastRow = sheetHist.getLastRow();
-  var lastCol = sheetHist.getLastColumn();
-  var headers = sheetHist.getRange(1, 1, 1, lastCol).getValues()[0];
-
-  var colOrigen = -1, colCuentaO = -1;
-  for (var h = 0; h < headers.length; h++) {
-    var hh = (headers[h] || "").toString().trim().toUpperCase();
-    if (hh === "ORIGEN") colOrigen = h + 1;
-    if (hh === "CUENTA_ID_ORIGEN") colCuentaO = h + 1;
-  }
-
-  if (colOrigen === -1 || colCuentaO === -1) {
-    return { status: "ERROR", mensaje: "Faltan columnas." };
-  }
-
-  var data = sheetHist.getRange(2, 1, lastRow - 1, Math.max(colOrigen, colCuentaO)).getValues();
-  var cambios = [];
-
-  for (var i = 0; i < data.length; i++) {
-    var row = data[i];
-    var origenTexto = (row[colOrigen - 1] || "").toString().trim().toUpperCase();
-    var idOrigen = (row[colCuentaO - 1] || "").toString().trim();
-
-    if (idOrigen === "REVISAR" || idOrigen === "") {
-      // Regla 1: VENTAS / COBROS -> N/A
-      if (origenTexto === "VENTAS / COBROS") {
-        cambios.push({ fila: i + 2, nuevo: "N/A" });
-      }
-      // Regla 2: PERSONAL -> N/A
-      else if (origenTexto === "PERSONAL") {
-        cambios.push({ fila: i + 2, nuevo: "N/A" });
-      }
-      // Regla 3: Gastos Bancarios -> N/A
-      else if (origenTexto === "GASTOS BANCARIOS") {
-        cambios.push({ fila: i + 2, nuevo: "N/A" });
-      }
-      // NOTA: VARIAS se queda como REVISAR a propósito.
-    }
-  }
-
-  // Aplicar cambios
-  for (var c = 0; c < cambios.length; c++) {
-    sheetHist.getRange(cambios[c].fila, colCuentaO).setValue(cambios[c].nuevo);
-  }
-
-  var reporte = "RESULTADO LIMPIEZA:\n" +
-    "Filas corregidas (VENTAS / COBROS, PERSONAL, Gastos Bancarios): " + cambios.length + "\n" +
-    "Filas que se quedan en REVISAR (VARIAS): 29 (revisión manual)\n" +
-    "Ejecución completada.";
-
-  Logger.log(reporte);
-  return { status: "SUCCESS", mensaje: reporte, corregidas: cambios.length };
-}
-// ============================================================================
-// SCRIPT CORREGIDO - PASO 6: CREAR SALDOS HISTÓRICOS
-// Corrige la lógica de comisiones.
-// ============================================================================
-
-function PASO_6_CREAR_SALDOS_HISTORICOS() {
-  var ss = obtenerSpreadsheet();
-  var sheetHist = ss.getSheetByName("HISTORIAL");
-  var sheetSaldos = ss.getSheetByName("SALDOS");
-  var sheetCuentas = ss.getSheetByName("CONFIG_CUENTAS");
-  
-  // Fecha de corte
-  var FECHA_CORTE = "2026-11-01"; 
-  
-  // 1. Cargar catálogo de cuentas (ID -> Nombre real)
-  var mapaCuentas = {};
   var dataC = sheetCuentas.getDataRange().getValues();
   for (var c = 1; c < dataC.length; c++) {
-    var nombre = (dataC[c][1] || "").toString().trim().toUpperCase();
-    var id = (dataC[c][0] || "").toString().trim();
-    if (nombre) mapaCuentas[nombre] = id;
-  }
-
-  // 2. Inicializar saldos actuales (desde la hoja SALDOS)
-  var saldosActuales = {};
-  var dataSaldos = sheetSaldos.getDataRange().getValues();
-  for (var s = 1; s < dataSaldos.length; s++) {
-    var nombreCuenta = (dataSaldos[s][0] || "").toString().trim().toUpperCase();
-    var montoActual = limpiarNumero(dataSaldos[s][1]);
-    if (nombreCuenta) {
-      // Buscar el ID de la cuenta o usar el nombre como key
-      var idCta = "N/A";
-      for (var n in mapaCuentas) {
-        if (nombreCuenta.indexOf(n) !== -1 || n.indexOf(nombreCuenta) !== -1) {
-          idCta = mapaCuentas[n];
-          break;
-        }
-      }
-      saldosActuales[nombreCuenta] = { id: idCta, bs: montoActual, usd: 0, usdt: 0 };
+    var id = (dataC[c][0] || "").toString().trim().toUpperCase();
+    var nombre = (dataC[c][1] || "").toString().trim();
+    if (id && nombre) {
+      porId[id] = { id: id, nombre: nombre };
+      nombreAId[nombre.toUpperCase()] = id;
     }
   }
-
-  // 3. Leer HISTORIAL y retroceder desde hoy hasta FECHA_CORTE
-  var lastRow = sheetHist.getLastRow();
-  var lastCol = sheetHist.getLastColumn();
-  var headers = sheetHist.getRange(1, 1, 1, lastCol).getValues()[0];
-  
-  // Mapeo de columnas (usando los nombres de la cabecera)
-  var idx = {};
-  for (var h = 0; h < headers.length; h++) {
-    idx[(headers[h]||"").toString().trim().toUpperCase()] = h;
-  }
-  
-  var dataHist = sheetHist.getRange(2, 1, lastRow - 1, lastCol).getValues();
-  
-  for (var r = 0; r < dataHist.length; r++) {
-    var fila = dataHist[r];
-    var idTx = (fila[idx["ID_TX"]] || "").toString().trim();
-    if (idTx.indexOf("TX-") !== 0) continue; // Solo transacciones válidas
-
-    // Fecha
-    var fechaStr = "";
-    var fRaw = fila[idx["FECHA_HORA"]];
-    if (fRaw instanceof Date) {
-      fechaStr = Utilities.formatDate(fRaw, "America/Caracas", "yyyy-MM-dd");
-    } else if (fRaw) {
-      fechaStr = fRaw.toString().substring(0, 10);
-    }
-    
-    // Si la fecha es posterior al corte, hacemos el reverso
-    if (fechaStr > FECHA_CORTE) {
-      var tipoOp = (fila[idx["TIPO_OPERACION_ID"]] || "").toString().trim();
-      var monto = limpiarNumero(fila[idx["MONTO"]]);
-      var comision = limpiarNumero(fila[idx["COMISION_BS"]] || fila[idx["COMISION"]] || 0);
-      
-      var cuentaOrigen = (fila[idx["ORIGEN"]] || "").toString().trim().toUpperCase();
-      var cuentaDestino = (fila[idx["DESTINO"]] || "").toString().trim().toUpperCase();
-      
-      // Si es un movimiento de dinero, actualizamos los saldos
-      if (tipoOp.indexOf("T-08") === 0 || tipoOp.indexOf("T-09") === 0 || tipoOp.indexOf("T-10") === 0 || tipoOp.indexOf("T-11") === 0 || tipoOp.indexOf("T-12") === 0 || tipoOp.indexOf("T-13") === 0 || tipoOp.indexOf("T-14") === 0) {
-        // EGRESOS: retrocedemos sumando al ORIGEN
-        if (saldosActuales[cuentaOrigen]) {
-          saldosActuales[cuentaOrigen].bs += (monto + comision);
-        }
-      } 
-      else if (tipoOp.indexOf("T-01") === 0 || tipoOp.indexOf("T-02") === 0 || tipoOp.indexOf("T-03") === 0 || tipoOp.indexOf("T-04") === 0) {
-        // INGRESOS: retrocedemos restando al DESTINO
-        if (saldosActuales[cuentaDestino]) {
-          saldosActuales[cuentaDestino].bs -= monto;
-        }
-      }
-      else if (tipoOp.indexOf("T-05") === 0) {
-        // TRASPASO: retrocedemos sumando al ORIGEN y restando al DESTINO (incluye comisión)
-        if (saldosActuales[cuentaOrigen]) saldosActuales[cuentaOrigen].bs += (monto + comision);
-        if (saldosActuales[cuentaDestino]) saldosActuales[cuentaDestino].bs -= monto;
-      }
-      else if (tipoOp.indexOf("T-06") === 0) {
-        // COMPRA_DIVISA: retrocedemos en BS al ORIGEN (incluye comisión) y en divisa al DESTINO
-        var tasa = limpiarNumero(fila[idx["TASA_USD"]] || 1);
-        if (saldosActuales[cuentaOrigen]) saldosActuales[cuentaOrigen].bs += (monto + comision);
-        if (saldosActuales[cuentaDestino]) {
-           if (cuentaDestino.indexOf("USD") !== -1) saldosActuales[cuentaDestino].usd -= (monto / tasa);
-           else if (cuentaDestino.indexOf("USDT") !== -1) saldosActuales[cuentaDestino].usdt -= (monto / tasa);
-        }
-      }
-    }
-  }
-
-  // 4. Crear/limpiar hoja SALDOS_HISTORICOS y escribir
-  var sheetHistSaldos = ss.getSheetByName("SALDOS_HISTORICOS");
-  if (!sheetHistSaldos) {
-    sheetHistSaldos = ss.insertSheet("SALDOS_HISTORICOS");
-    sheetHistSaldos.appendRow(["CUENTA_ID", "NOMBRE_CUENTA", "FECHA_CORTE", "SALDO_INICIAL_BS", "SALDO_INICIAL_USD", "SALDO_INICIAL_USDT"]);
-    sheetHistSaldos.getRange(1, 1, 1, 6).setFontWeight("bold");
-  } else {
-    var lastR = sheetHistSaldos.getLastRow();
-    if (lastR > 1) sheetHistSaldos.getRange(2, 1, lastR - 1, sheetHistSaldos.getLastColumn()).clearContent();
-  }
-
-  var fila = 2;
-  for (var nombreCta in saldosActuales) {
-    var sData = saldosActuales[nombreCta];
-    sheetHistSaldos.getRange(fila, 1).setValue(sData.id);
-    sheetHistSaldos.getRange(fila, 2).setValue(nombreCta);
-    sheetHistSaldos.getRange(fila, 3).setValue(FECHA_CORTE);
-    sheetHistSaldos.getRange(fila, 4).setValue(_r2(sData.bs));
-    sheetHistSaldos.getRange(fila, 5).setValue(_r2(sData.usd));
-    sheetHistSaldos.getRange(fila, 6).setValue(_r2(sData.usdt));
-    fila++;
-  }
-
-  var reporte = "RESULTADO:\n" +
-    "Fecha de corte: " + FECHA_CORTE + "\n" +
-    "Cuentas procesadas: " + (fila - 2) + "\n" +
-    "Revisa SALDOS_HISTORICOS para confirmar los montos.";
-
-  Logger.log(reporte);
-  return { status: "SUCCESS", mensaje: reporte };
+  return { porId: porId, nombreAId: nombreAId };
 }
 
-// ============================================================================
-// PASO 7: MOTOR DE CONSULTAS (ESTADO DE CUENTA POR RANGO)
-// ============================================================================
+function _resolverIdCuentaFila(idCol, textoCol, catalogo) {
+  var idNorm = (idCol || "").toString().trim().toUpperCase();
+  if (idNorm && catalogo.porId[idNorm]) return idNorm;
+
+  var txtNorm = (textoCol || "").toString().trim().toUpperCase();
+  if (!txtNorm) return "";
+  if (catalogo.nombreAId[txtNorm]) return catalogo.nombreAId[txtNorm];
+
+  for (var nom in catalogo.nombreAId) {
+    if (txtNorm.indexOf(nom) !== -1) return catalogo.nombreAId[nom];
+  }
+  return "";
+}
 
 function obtenerEstadoCuenta(payload) {
   if (!payload) payload = {};
@@ -4976,7 +3919,7 @@ function obtenerEstadoCuenta(payload) {
   for (var r = 0; r < dataHist.length; r++) {
     var fila = dataHist[r];
     var idTx = (fila[0] || "").toString().trim();
-    if (idTx.indexOf("TX-") !== 0) continue;
+    if (idTx.indexOf("TX-") !== 0 || idTx.indexOf("TX-AUDIT-") === 0) continue;
 
     var fechaStr = _normalizarFecha(fila[idx["FECHA"]], "America/Caracas");
     if (!fechaStr || fechaStr < fechaDesde || fechaStr > fechaHasta) continue;
@@ -4990,6 +3933,8 @@ function obtenerEstadoCuenta(payload) {
 
     var tipoOp = idx["TIPO_OP"] !== undefined ? (fila[idx["TIPO_OP"]] || "").toString().trim().toUpperCase() : "";
     var tipoLegacy = (fila[idx["TIPO_LEGACY"]] || "").toString().trim().toUpperCase();
+    if (tipoLegacy === "OBSERVACION") continue;
+
     var monto = limpiarNumero(fila[idx["MONTO"]]);
     var monedaFila = idx["MONEDA"] !== undefined ? (fila[idx["MONEDA"]] || "BS").toString().trim().toUpperCase() : "BS";
     var comision = limpiarNumero(fila[idx["COMISION"]] || 0);
@@ -5012,7 +3957,14 @@ function obtenerEstadoCuenta(payload) {
         var mEnv = concepto.match(/Enviado:\s*([\d.,]+)/i);
         var mCom = concepto.match(/Com:\s*([\d.,]+)/i);
         var env = mEnv ? limpiarNumero(mEnv[1]) : monto;
-        var comT = mCom ? limpiarNumero(mCom[1]) : comision;
+        var comT = 0;
+        if (mCom) {
+          comT = limpiarNumero(mCom[1]);
+        } else if (comision > 0) {
+          comT = comision;
+          if (monedaCuenta === "USD" && limpiarNumero(fila[idx["TASA_USD"]]) > 0) comT = comision / limpiarNumero(fila[idx["TASA_USD"]]);
+          else if (monedaCuenta === "USDT" && limpiarNumero(fila[idx["TASA_USDT"]]) > 0) comT = comision / limpiarNumero(fila[idx["TASA_USDT"]]);
+        }
         var debitoT = env + comT;
         efectivo = -debitoT;
         saldoCorriente -= debitoT;
@@ -5072,187 +4024,6 @@ function obtenerEstadoCuenta(payload) {
     movimientos: movimientos
   };
 }
-
-// ============================================================================
-// HELPER DE RESOLUCIÓN DE CUENTAS (SOPORTA ID Y NOMBRE LEGACY)
-// ============================================================================
-
-function _cargarCatalogoCuentas(ss) {
-  var sheetCuentas = ss.getSheetByName("CONFIG_CUENTAS");
-  var porId = {};
-  var nombreAId = {};
-  if (!sheetCuentas) return { porId: porId, nombreAId: nombreAId };
-
-  var dataC = sheetCuentas.getDataRange().getValues();
-  for (var c = 1; c < dataC.length; c++) {
-    var id = (dataC[c][0] || "").toString().trim().toUpperCase();
-    var nombre = (dataC[c][1] || "").toString().trim();
-    if (id && nombre) {
-      porId[id] = { id: id, nombre: nombre };
-      nombreAId[nombre.toUpperCase()] = id;
-    }
-  }
-  return { porId: porId, nombreAId: nombreAId };
-}
-
-function _resolverIdCuentaFila(idCol, textoCol, catalogo) {
-  var idNorm = (idCol || "").toString().trim().toUpperCase();
-  if (idNorm && catalogo.porId[idNorm]) return idNorm;
-
-  var txtNorm = (textoCol || "").toString().trim().toUpperCase();
-  if (!txtNorm) return "";
-  if (catalogo.nombreAId[txtNorm]) return catalogo.nombreAId[txtNorm];
-
-  for (var nom in catalogo.nombreAId) {
-    if (txtNorm.indexOf(nom) !== -1) return catalogo.nombreAId[nom];
-  }
-  return "";
-}
-
-// ============================================================================
-// PASO 7: MOTOR DE CONSULTAS (ESTADO DE CUENTA POR RANGO)
-// ============================================================================
-
-function obtenerEstadoCuenta(payload) {
-  if (!payload) payload = {};
-
-  var cuentaId = (payload.cuentaId || payload.cuenta || "").toString().trim().toUpperCase();
-  var fechaDesde = (payload.fechaDesde || "").toString().trim();
-  var fechaHasta = (payload.fechaHasta || "").toString().trim();
-
-  if (!cuentaId) return { status: "ERROR", mensaje: "Falta cuentaId" };
-  if (!fechaDesde || !fechaHasta) return { status: "ERROR", mensaje: "Faltan fechas" };
-
-  var ss = obtenerSpreadsheet();
-  var sheetHist = ss.getSheetByName("HISTORIAL");
-  var sheetSaldosHist = ss.getSheetByName("SALDOS_HISTORICOS");
-  var catalogo = _cargarCatalogoCuentas(ss);
-
-  if (!sheetHist || !sheetSaldosHist || Object.keys(catalogo.porId).length === 0) {
-    return { status: "ERROR", mensaje: "Faltan hojas necesarias (HISTORIAL, SALDOS_HISTORICOS o CONFIG_CUENTAS)" };
-  }
-
-  // Permitir buscar tanto por CTA-XX como por nombre de cuenta
-  if (!catalogo.porId[cuentaId] && catalogo.nombreAId[cuentaId]) {
-    cuentaId = catalogo.nombreAId[cuentaId];
-  }
-  if (!catalogo.porId[cuentaId]) {
-    return { status: "ERROR", mensaje: "Cuenta no encontrada en el catálogo: " + cuentaId };
-  }
-  var nombreCuenta = catalogo.porId[cuentaId].nombre;
-
-  var saldoInicial = 0;
-  var dataSH = sheetSaldosHist.getDataRange().getValues();
-  for (var s = 1; s < dataSH.length; s++) {
-    if ((dataSH[s][0] || "").toString().trim().toUpperCase() === cuentaId) {
-      saldoInicial = limpiarNumero(dataSH[s][3]);
-      break;
-    }
-  }
-
-  var lastRow = sheetHist.getLastRow();
-  var lastCol = sheetHist.getLastColumn();
-  var headers = sheetHist.getRange(1, 1, 1, lastCol).getValues()[0];
-
-  var idx = {};
-  for (var h = 0; h < headers.length; h++) {
-    var hh = (headers[h] || "").toString().trim().toUpperCase();
-    if (hh === "FECHA_HORA") idx["FECHA"] = h;
-    if (hh === "ORIGEN") idx["ORIGEN_TXT"] = h;
-    if (hh === "DESTINO") idx["DESTINO_TXT"] = h;
-    if (hh === "TIPO_OPERACION_ID") idx["TIPO_OP"] = h;
-    if (hh === "CUENTA_ID_ORIGEN") idx["CTA_O"] = h;
-    if (hh === "CUENTA_ID_DESTINO") idx["CTA_D"] = h;
-    if (hh === "MONTO") idx["MONTO"] = h;
-    if (hh === "COMISION_BS") idx["COMISION"] = h;
-    if (hh === "CONCEPTO") idx["CONCEPTO"] = h;
-    if (hh === "TIPO") idx["TIPO_LEGACY"] = h;
-  }
-
-  var dataHist = lastRow >= 2 ? sheetHist.getRange(2, 1, lastRow - 1, lastCol).getValues() : [];
-  var movimientos = [];
-  var saldoCorriente = saldoInicial;
-  var totalIngresos = 0;
-  var totalEgresos = 0;
-
-  dataHist.sort(function(a, b) {
-    var fa = a[idx["FECHA"]] instanceof Date ? a[idx["FECHA"]].getTime() : new Date(a[idx["FECHA"]]).getTime();
-    var fb = b[idx["FECHA"]] instanceof Date ? b[idx["FECHA"]].getTime() : new Date(b[idx["FECHA"]]).getTime();
-    return fa - fb;
-  });
-
-  for (var r = 0; r < dataHist.length; r++) {
-    var fila = dataHist[r];
-    var idTx = (fila[0] || "").toString().trim();
-    if (idTx.indexOf("TX-") !== 0) continue;
-
-    var fechaStr = _normalizarFecha(fila[idx["FECHA"]], "America/Caracas");
-    if (!fechaStr || fechaStr < fechaDesde || fechaStr > fechaHasta) continue;
-
-    var ctaO = _resolverIdCuentaFila(idx["CTA_O"] !== undefined ? fila[idx["CTA_O"]] : "", fila[idx["ORIGEN_TXT"]], catalogo);
-    var ctaD = _resolverIdCuentaFila(idx["CTA_D"] !== undefined ? fila[idx["CTA_D"]] : "", fila[idx["DESTINO_TXT"]], catalogo);
-
-    var esOrigen = (ctaO === cuentaId);
-    var esDestino = (ctaD === cuentaId);
-    if (!esOrigen && !esDestino) continue;
-
-    var tipoOp = idx["TIPO_OP"] !== undefined ? (fila[idx["TIPO_OP"]] || "").toString().trim().toUpperCase() : "";
-    var tipoLegacy = (fila[idx["TIPO_LEGACY"]] || "").toString().trim().toUpperCase();
-    var monto = limpiarNumero(fila[idx["MONTO"]]);
-    var comision = limpiarNumero(fila[idx["COMISION"]] || 0);
-    var concepto = (fila[idx["CONCEPTO"]] || "").toString().trim();
-
-    if (monto <= 0 && comision <= 0) continue;
-
-    var efectivo = 0;
-    var signo = "";
-
-    if (esOrigen && tipoLegacy.indexOf("CIERRE") === -1) {
-      var esNomina = (tipoLegacy.indexOf("PAGO_NOMINA") === 0 || tipoLegacy.indexOf("LIQUIDACION") === 0);
-      var debito = esNomina ? monto : (monto + comision);
-      efectivo = -debito;
-      saldoCorriente -= debito;
-      totalEgresos += debito;
-      signo = "-";
-    } else if (esDestino) {
-      efectivo = monto;
-      saldoCorriente += monto;
-      totalIngresos += monto;
-      signo = "+";
-    } else {
-      continue;
-    }
-
-    movimientos.push({
-      idTx: idTx,
-      fecha: fechaStr,
-      tipo: tipoLegacy || tipoOp,
-      concepto: concepto,
-      monto: monto,
-      comision: comision,
-      efectivo: _r2(efectivo),
-      signo: signo,
-      saldoCorriente: _r2(saldoCorriente)
-    });
-  }
-
-  return {
-    status: "SUCCESS",
-    cuentaId: cuentaId,
-    nombreCuenta: nombreCuenta,
-    fechaDesde: fechaDesde,
-    fechaHasta: fechaHasta,
-    saldoInicial: _r2(saldoInicial),
-    totalIngresos: _r2(totalIngresos),
-    totalEgresos: _r2(totalEgresos),
-    saldoFinal: _r2(saldoCorriente),
-    movimientos: movimientos
-  };
-}
-
-// ============================================================================
-// PASO 8: ESTADO FINANCIERO EJECUTIVO
-// ============================================================================
 
 function obtenerEstadoFinanciero(payload) {
   if (!payload) payload = {};
@@ -5377,7 +4148,7 @@ function obtenerEstadoFinanciero(payload) {
       saldoInicialUsd: _r2(saldoInicialUsd),
       ingresosBs: _r2(cta.ingresosBs),
       egresosBs: _r2(cta.egresosBs),
-      saldoFinalBs: _r2(saldoFinalBs),
+      saldoFinalBs: _r2(cta.saldoFinalBs),
       saldoFinalUsd: _r2(saldoFinalUsd),
       devaluacionUsd: _r2(devaluacionUsd)
     });
@@ -5396,10 +4167,6 @@ function obtenerEstadoFinanciero(payload) {
     cuentas: resumenCuentas
   };
 }
-
-// ============================================================================
-// PASO 9: RESUMEN DEL CIERRE DIARIO (ÚNICA VERSIÓN)
-// ============================================================================
 
 function obtenerResumenCierreDiario(payload) {
   if (!payload) payload = {};
@@ -5458,34 +4225,38 @@ function obtenerResumenCierreDiario(payload) {
   for (var r = 0; r < dataHist.length; r++) {
     var fila = dataHist[r];
     var idTx = (fila[0] || "").toString().trim();
-    if (idTx.indexOf("TX-") !== 0) continue;
+    if (idTx.indexOf("TX-") !== 0 || idTx.indexOf("TX-AUDIT-") === 0) continue;
 
     var fechaStr = _normalizarFecha(fila[idx["FECHA"]], "America/Caracas");
     if (fechaStr !== fechaBusqueda) continue;
+
+    var tipoLegacy = (fila[idx["TIPO_LEGACY"]] || "").toString().toUpperCase();
+    if (tipoLegacy === "OBSERVACION") continue;
 
     var ctaO = _resolverIdCuentaFila(idx["CTA_O"] !== undefined ? fila[idx["CTA_O"]] : "", fila[idx["ORIGEN_TXT"]], catalogo);
     var ctaD = _resolverIdCuentaFila(idx["CTA_D"] !== undefined ? fila[idx["CTA_D"]] : "", fila[idx["DESTINO_TXT"]], catalogo);
     var monto = limpiarNumero(fila[idx["MONTO"]]);
     var comision = limpiarNumero(fila[idx["COMISION"]] || 0);
     var concepto = (fila[idx["CONCEPTO"]] || "").toString();
-    var tipoLegacy = (fila[idx["TIPO_LEGACY"]] || "").toString().toUpperCase();
     var categoriaFila = idx["CATEGORIA"] !== undefined ? (fila[idx["CATEGORIA"]] || "").toString().toUpperCase() : "";
     var tasaFila = limpiarNumero(fila[idx["TASA_USD"]] || 0);
     var tasaRef = tasaFila > 0 ? tasaFila : tasaDia;
 
     var esTraspaso = tipoLegacy.indexOf("TRASPASO") === 0 || tipoLegacy.indexOf("COMPRA_DIVISA") === 0;
     var esIngreso = !esTraspaso && (
-      tipoLegacy.indexOf("CIERRE") !== -1 ||
-      tipoLegacy.indexOf("INGRESO") !== -1 ||
-      categoriaFila.indexOf("VENTA") !== -1
+      tipoLegacy.indexOf("CIERRE_POS") === 0 ||
+      tipoLegacy.indexOf("CIERRE_PAGO_MOVIL") === 0 ||
+      tipoLegacy.indexOf("INGRESO") === 0 ||
+      categoriaFila === "VENTA" ||
+      categoriaFila === "VENTAS"
     );
     var esEgreso = !esTraspaso && (
-      tipoLegacy.indexOf("EGRESO") !== -1 ||
-      tipoLegacy.indexOf("GASTO") !== -1 ||
+      tipoLegacy.indexOf("EGRESO") === 0 ||
+      tipoLegacy.indexOf("GASTO") === 0 ||
       tipoLegacy.indexOf("NOMINA") !== -1 ||
       tipoLegacy.indexOf("LIQUIDACION") !== -1 ||
-      tipoLegacy.indexOf("CARGO") !== -1 ||
-      tipoLegacy.indexOf("PRESTAMO") !== -1
+      tipoLegacy.indexOf("CARGO") === 0 ||
+      tipoLegacy.indexOf("PRESTAMO") === 0
     );
 
     if (ctaD && cuentasMap[ctaD] && esIngreso && monto > 0) {
@@ -5535,124 +4306,6 @@ function obtenerResumenCierreDiario(payload) {
   };
 }
 
-/**
- * Respalda la pestaña HISTORIAL y normaliza exclusivamente los 22 movimientos
- * específicos de CTA-08 (USDT) de noviembre 2026 identificados por su ID TX-.
- * No modifica ninguna otra fila ni columna ajena a estos IDs.
- */
-function normalizarTransaccionesUsdtNoviembre() {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const sheetHist = ss.getSheetByName("HISTORIAL");
-  if (!sheetHist) {
-    throw new Error("No se encontró la pestaña 'HISTORIAL'.");
-  }
-
-  // 1. Crear respaldo completo antes de modificar
-  const tz = Session.getScriptTimeZone();
-  const marcaTiempo = Utilities.formatDate(new Date(), tz, "yyyy-MM-dd_HHmmss");
-  const nombreBackup = "HISTORIAL_BACKUP_" + marcaTiempo;
-  sheetHist.copyTo(ss).setName(nombreBackup);
-
-  // 2. Lista blanca exacta de los 22 IDs TX- de CTA-08 (noviembre 2026) a normalizar
-  const AJUSTES_USDT = {
-    "TX-572337030": { usdt: 5195.25, bs: 5129738.89 }, // 01/11 Compra USDT a tasa 987,39
-    "TX-485121655": { usdt: 1114.76, bs: 1180620.02 }, // 10/11 Compra USDT a tasa 1059,08
-    "TX-159772146": { usdt: 3000.00, bs: 2697811.50 }, // 10/11 Traspaso Efectivo USD -> USDT
-    "TX-374308729": { usdt: 533.93,  bs: 570295.97  }, // 10/11 Compra USDT a tasa 1068,11
-    "TX-994711104": { usdt: 10.00,   bs: 10504.50   }, // 10/11 Tobos / Yetzon (÷ 1050,45)
-    "TX-806599128": { usdt: 3.50,    bs: 3676.58    }, // 10/11 Cashback / Binance (÷ 1050,45)
-    "TX-522418537": { usdt: 27.47,   bs: 28855.86   }, // 10/11 Binance (÷ 1050,45)
-    "TX-986235923": { usdt: 8703.47, bs: 9396701.39 }, // 11/11 Pago X8 / Notas #04087-88-89 (÷ 1079,65)
-    "TX-408290992": { usdt: 176.00,  bs: 189034.56  }, // 14/11 Jerry / Farmatodo (÷ 1074,06)
-    "TX-691788517": { usdt: 140.00,  bs: 150368.40  }, // 14/11 Jerry / Tobos (÷ 1074,06)
-    "TX-590323248": { usdt: 150.00,  bs: 161799.00  }, // 19/11 Jerry (÷ 1078,66)
-    "TX-965862232": { usdt: 9.26,    bs: 9988.39    }, // 19/11 Tobo (÷ 1078,66)
-    "TX-227855124": { usdt: 2506.08, bs: 2743054.92 }, // 22/11 Compra USDT a tasa 1094,56
-    "TX-556959825": { usdt: 2215.31, bs: 2401706.18 }, // 22/11 Compra USDT a tasa 1094,02
-    "TX-591115266": { usdt: 3186.96, bs: 3489083.81 }, // 22/11 Compra USDT a tasa 1094,80
-    "TX-343669806": { usdt: 1129.17, bs: 1250081.52 }, // 23/11 Compra USDT a tasa 1107,08
-    "TX-644161103": { usdt: 8.82,    bs: 9562.11    }, // 23/11 Binance (÷ 1084,14)
-    "TX-260929595": { usdt: 602.60,  bs: 662890.13  }, // 24/11 Compra USDT a tasa 1100,05
-    "TX-718197435": { usdt: 3731.63, bs: 4140392.75 }, // 25/11 Compra USDT a tasa 1109,54
-    "TX-763788319": { usdt: 50.00,   bs: 55006.50   }, // 25/11 Jerry (÷ 1100,13)
-    "TX-720705333": { usdt: 20.00,   bs: 27500.00   }, // 26/11 Compra USDT a tasa 1375,00
-    "TX-551314949": { usdt: 50.00,   bs: 54356.00   }  // 30/11 Jerry - Cena (÷ 1087,12)
-  };
-
-  const lastRow = sheetHist.getLastRow();
-  const lastCol = Math.max(sheetHist.getLastColumn(), 23);
-  if (lastRow < 2) {
-    throw new Error("La pestaña HISTORIAL no tiene filas de datos.");
-  }
-
-  const range = sheetHist.getRange(2, 1, lastRow - 1, lastCol);
-  const values = range.getValues();
-
-  let actualizadas = 0;
-  let yaNormalizadas = 0;
-  const encontrados = new Set();
-
-  for (let i = 0; i < values.length; i++) {
-    const row = values[i];
-    const txId = String(row[0] || "").trim(); // Columna A: ID_TX
-
-    if (!Object.prototype.hasOwnProperty.call(AJUSTES_USDT, txId)) {
-      continue; // No tocar ninguna otra fila
-    }
-
-    encontrados.add(txId);
-    const objetivo = AJUSTES_USDT[txId];
-    const montoActual = Number(row[5]) || 0;
-    const monedaActual = String(row[6] || "").trim().toUpperCase();
-
-    // Evitar reprocesar si ya fue normalizada previamente
-    if (monedaActual === "USDT" && Math.abs(montoActual - objetivo.usdt) < 0.001) {
-      yaNormalizadas++;
-      continue;
-    }
-
-    // Columna F (índice 5): MONTO en USDT nativo
-    row[5] = objetivo.usdt;
-    // Columna G (índice 6): MONEDA = "USDT"
-    row[6] = "USDT";
-    // Columna H (índice 7): MONTO_NETO_BS conserva su contrapartida exacta en Bolívares
-    row[7] = objetivo.bs;
-
-    // Si TX-551314949 tiene vacíos los IDs de cuenta al final (Cols U, V, W), completarlos
-    if (txId === "TX-551314949" && !String(row[21] || "").trim()) {
-      row[20] = "REVISAR"; // Col U: ID_CUENTA_ORIGEN
-      row[21] = "CTA-08";  // Col V: ID_CUENTA_DESTINO
-      row[22] = "T-03";    // Col W: TIPO_ID
-    }
-
-    values[i] = row;
-    actualizadas++;
-    console.log(
-      "Actualizada " + txId +
-      " | Antes: " + montoActual + " " + monedaActual +
-      " -> Ahora: " + objetivo.usdt + " USDT (Bs ref: " + objetivo.bs + ")"
-    );
-  }
-
-  if (actualizadas > 0) {
-    range.setValues(values);
-  }
-
-  // Verificar si faltó algún ID de la lista
-  const faltantes = Object.keys(AJUSTES_USDT).filter(id => !encontrados.has(id));
-  const resumen =
-    "Respaldo creado: " + nombreBackup +
-    " | Filas actualizadas: " + actualizadas +
-    " | Ya estaban en USDT: " + yaNormalizadas +
-    (faltantes.length > 0 ? " | IDs no encontrados: " + faltantes.join(", ") : "");
-
-  console.log(resumen);
-  ss.toast(resumen, "CONTROL Y GESTION", 10);
-}
-// ============================================================================
-// CONSULTA DIARIA DETALLADA POR CUENTA (SALDO INICIAL, VENTAS, SALIDAS, FINAL)
-// ============================================================================
-
 function obtenerResumenDiarioPorCuenta(payload) {
   if (!payload) payload = {};
   var tz = "America/Caracas";
@@ -5668,11 +4321,9 @@ function obtenerResumenDiarioPorCuenta(payload) {
     return { status: "ERROR", mensaje: "Faltan pestañas SALDOS o HISTORIAL" };
   }
 
-  // 1. Tasas vigentes de la fecha consultada (BCV y USDT)
   var tasaBCV = _r2(obtenerTasa(fechaBuscada, "BCV"));
   var tasaUSDT = _r2(obtenerTasa(fechaBuscada, "USDT"));
 
-  // 2. Leer saldos actuales desde la hoja SALDOS
   var cuentasMap = {};
   var ordenCuentas = [];
   var lastS = sheetSaldos.getLastRow();
@@ -5710,7 +4361,6 @@ function obtenerResumenDiarioPorCuenta(payload) {
     return null;
   }
 
-  // 3. Recorrer HISTORIAL desde fechaBuscada hasta hoy
   var totalVentasBs = 0;
   var totalEntradasBs = 0;
   var totalSalidasBs = 0;
@@ -5744,7 +4394,6 @@ function obtenerResumenDiarioPorCuenta(payload) {
       var tasaRefUsd = tasaRowUsd > 0 ? tasaRowUsd : tasaBCV;
       var tasaRefUsdt = tasaRowUsdt > 0 ? tasaRowUsdt : tasaUSDT;
 
-      // Caso A: Ventas / Cierres
       if (tipo.indexOf("CIERRE") === 0 || (tipo.indexOf("INGRESO") === 0 && (categoria === "VENTA" || categoria === "VENTAS"))) {
         var ctaVenta = buscarCtaEnMapa(destino);
         if (ctaVenta && monto > 0) {
@@ -5763,7 +4412,6 @@ function obtenerResumenDiarioPorCuenta(payload) {
           totalVentasBs = _r2(totalVentasBs + eqBsV);
         }
       }
-      // Caso B: Compra de divisa
       else if (tipo.indexOf("COMPRA_DIVISA") === 0) {
         var ctaOrigCD = buscarCtaEnMapa(origen);
         var ctaDestCD = buscarCtaEnMapa(destino);
@@ -5779,7 +4427,6 @@ function obtenerResumenDiarioPorCuenta(payload) {
           if (esDelDia) ctaDestCD.otrasEntradas = _r2(ctaDestCD.otrasEntradas + montoDiv);
         }
       }
-      // Caso C: Traspasos entre cuentas
       else if (tipo.indexOf("TRASPASO") === 0) {
         var ctaOrigT = buscarCtaEnMapa(origen);
         var ctaDestT = buscarCtaEnMapa(destino);
@@ -5789,7 +4436,14 @@ function obtenerResumenDiarioPorCuenta(payload) {
 
         var enviado = matchE ? _r2(limpiarNumero(matchE[1])) : monto;
         var recibido = matchR ? _r2(limpiarNumero(matchR[1])) : (montoNeto > 0 ? montoNeto : monto);
-        var comT = matchC ? _r2(limpiarNumero(matchC[1])) : comision;
+        var comT = 0;
+        if (matchC) {
+          comT = _r2(limpiarNumero(matchC[1]));
+        } else if (comision > 0 && ctaOrigT) {
+          comT = comision;
+          if (ctaOrigT.moneda === "USD" && tasaRefUsd > 0) comT = _r2(comision / tasaRefUsd);
+          else if (ctaOrigT.moneda === "USDT" && tasaRefUsdt > 0) comT = _r2(comision / tasaRefUsdt);
+        }
         var salidaT = _r2(enviado + comT);
 
         if (ctaOrigT && salidaT > 0) {
@@ -5801,7 +4455,6 @@ function obtenerResumenDiarioPorCuenta(payload) {
           if (esDelDia) ctaDestT.otrasEntradas = _r2(ctaDestT.otrasEntradas + recibido);
         }
       }
-      // Caso D: Otros ingresos (no ventas)
       else if (tipo.indexOf("INGRESO") === 0 || tipo.indexOf("SOBRANTE") === 0) {
         var ctaDestI = buscarCtaEnMapa(destino);
         if (ctaDestI && monto > 0) {
@@ -5814,7 +4467,6 @@ function obtenerResumenDiarioPorCuenta(payload) {
           totalEntradasBs = _r2(totalEntradasBs + eqBsI);
         }
       }
-      // Caso E: Egresos, nómina, gastos, cargos, préstamos, faltantes
       else if (
         tipo.indexOf("GASTO") === 0 || tipo.indexOf("EGRESO") === 0 ||
         tipo.indexOf("CARGO") === 0 || tipo.indexOf("FALTANTE") === 0 ||
@@ -5840,7 +4492,6 @@ function obtenerResumenDiarioPorCuenta(payload) {
     }
   }
 
-  // 4. Armar resultado final por cuenta
   var resumenCuentas = [];
   for (var c = 0; c < ordenCuentas.length; c++) {
     var item = cuentasMap[ordenCuentas[c]];
@@ -5871,5 +4522,85 @@ function obtenerResumenDiarioPorCuenta(payload) {
     totalEntradasBs: totalEntradasBs,
     totalSalidasBs: totalSalidasBs,
     cuentas: resumenCuentas
+  };
+}
+function anularOperacion(payload) {
+  var ss = obtenerSpreadsheet();
+  var sheetHistorial = ss.getSheetByName("HISTORIAL");
+  var sheetSaldos = ss.getSheetByName("SALDOS");
+  if (!sheetHistorial || !sheetSaldos) return { status: "ERROR", mensaje: "Faltan pestañas" };
+
+  var idTx = (payload.idTx || "").toString().trim().toUpperCase();
+  if (idTx === "") return { status: "ERROR", mensaje: "Falta el ID de la transacción a anular." };
+
+  var lastRow = sheetHistorial.getLastRow();
+  if (lastRow < 2) return { status: "ERROR", mensaje: "No hay movimientos en el historial." };
+
+  var data = sheetHistorial.getRange(2, 1, lastRow - 1, 19).getValues();
+  var filaIndex = -1;
+  var mov = null;
+
+  // Buscar la transacción
+  for (var i = 0; i < data.length; i++) {
+    var idFila = (data[i][0] || "").toString().trim().toUpperCase();
+    if (idFila === idTx) {
+      filaIndex = i + 2; // +2 porque empieza en fila 2 (índice 1) y el array es base 0
+      var row = data[i];
+      mov = {
+        tipo: row[2] ? row[2].toString().toUpperCase() : "",
+        origen: row[3] ? row[3].toString().trim() : "",
+        destino: row[4] ? row[4].toString().trim() : "",
+        monto: _r2(limpiarNumero(row[5])),
+        moneda: row[6] ? row[6].toString().toUpperCase() : "BS",
+        comision: _r2(limpiarNumero(row[8])),
+        concepto: row[9] ? row[9].toString() : "",
+        tasaUSD: _r2(limpiarNumero(row[10])),
+        tasaUSDT: _r2(limpiarNumero(row[11]))
+      };
+      break;
+    }
+  }
+
+  if (filaIndex === -1 || !mov) {
+    return { status: "ERROR", mensaje: "No se encontró la transacción con ID: " + idTx };
+  }
+
+  // Validar que no sea ya una anulación para no restar dos veces
+  if (mov.concepto.indexOf("[ANULADA]") !== -1) {
+    return { status: "ERROR", mensaje: "Esta transacción ya fue anulada previamente." };
+  }
+
+  // Obtener los deltas que aplicó la transacción original para revertirlos
+  var deltas = _obtenerCuentasDeMovimiento(mov);
+  if (deltas.length === 0) {
+    return { status: "ERROR", mensaje: "No se pudo determinar el impacto en saldos de esta transacción." };
+  }
+
+  // Revertir saldos (aplicar el inverso)
+  for (var d = 0; d < deltas.length; d++) {
+    var cuenta = deltas[d].cuenta;
+    var deltaOriginal = deltas[d].delta;
+    var deltaInverso = -deltaOriginal; // Si restó, ahora suma. Si sumó, ahora resta.
+    
+    try {
+      actualizarSaldoEnHojaSaldos(sheetSaldos, cuenta, deltaInverso, true);
+    } catch (e) {
+      return { status: "ERROR", mensaje: "Error al revertir saldo en cuenta " + cuenta + ": " + e.toString() };
+    }
+  }
+
+  // Marcar como anulada en el historial y poner el monto en 0 (opcional)
+  // Para no romper la auditoría, simplemente le agregamos el prefijo [ANULADA] al concepto
+  var nuevoConcepto = "[ANULADA] " + mov.concepto;
+  sheetHistorial.getRange(filaIndex, 10).setValue(nuevoConcepto); // Columna J (Concepto)
+  
+  // Si quieres que el monto se vaya a cero en la hoja para que no sume en reportes:
+  // sheetHistorial.getRange(filaIndex, 6).setValue(0); // Columna F (Monto)
+  // sheetHistorial.getRange(filaIndex, 8).setValue(0); // Columna H (Monto Neto BS)
+
+  return {
+    status: "SUCCESS",
+    exito: true,
+    mensaje: "Operación anulada correctamente. Saldos revertidos."
   };
 }

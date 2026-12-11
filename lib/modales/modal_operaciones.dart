@@ -243,7 +243,8 @@ class _ModalOperacionesState extends State<ModalOperaciones> {
   }
 
   Future<void> _cargarSaldosEnVivo() async {
-    final res = await ApiService.obtenerSaldos();
+    // Forzamos a que la API ignore el caché y traiga los datos frescos
+    final res = await ApiService.obtenerSaldos(forzarFresco: true);
     if (res.isNotEmpty && res['status'] != 'ERROR') {
       await CacheService.guardarSaldos(res);
     }

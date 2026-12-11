@@ -257,8 +257,9 @@ class ApiService {
     return {"status": "ERROR", "mensaje": "No se pudo obtener tasa histórica"};
   }
 
-  static Future<Map<String, dynamic>> obtenerSaldos() async {
-    if (await CacheService.saldosFrescos()) {
+  static Future<Map<String, dynamic>> obtenerSaldos(
+      {bool forzarFresco = false}) async {
+    if (!forzarFresco && await CacheService.saldosFrescos()) {
       final cache = await CacheService.leerSaldos();
       if (cache != null) return cache;
     }
