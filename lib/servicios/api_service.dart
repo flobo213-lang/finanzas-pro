@@ -102,6 +102,22 @@ class ApiService {
 
   static Future<void> _aplicarEfectosLocales(
       String action, Map<String, dynamic> payload) async {
+    // ═══ FIX V244: solo acciones que mutan saldos tocan el cache ═══
+    // Evita que GETs (obtenerColaNomina, obtenerHistorialTransacciones, ...)
+    // sobrescriban el cache con un formato reducido {'saldos': {...}},
+    // perdiendo saldosMap / saldos[] que guarda obtenerSaldos.
+    const accionesQueAfectanSaldos = {
+      'registrarOperacion',
+      'registrarTraspaso',
+      'registrarCompraDivisa',
+      'procesarOperacionTrabajador',
+      'registrarCierreJornada',
+      'registrarIngreso',
+      'registrarFaltante',
+      'anularOperacion',
+    };
+    if (!accionesQueAfectanSaldos.contains(action)) return;
+
     final cache = await CacheService.leerSaldos();
     if (cache == null) return;
 
