@@ -10,9 +10,6 @@ class ApiService {
   static const String urlAppScript =
       "https://script.google.com/macros/s/AKfycbxHbyaEfNTGUfiP9-JlqVfvmdtbUNGDyexhg7XKZ7KA02AG6zHWOBnwxj4Q9KTeYjP5AQ/exec";
 
-  // ==========================================================================
-  // POST CON MANEJO DE 302 Y COLA DE PENDIENTES (USANDO GET LIMPIO)
-  // ==========================================================================
   static Future<Map<String, dynamic>> _postConManejoRedirect(
     String action,
     Map<String, dynamic> payload, {
@@ -30,11 +27,8 @@ class ApiService {
 
       if (kDebugMode) print("=== ENVIANDO GET $action ===");
 
-      final response = await http
-          .get(
-            Uri.parse(url),
-          )
-          .timeout(const Duration(seconds: 120));
+      final response =
+          await http.get(Uri.parse(url)).timeout(const Duration(seconds: 120));
 
       if (kDebugMode) {
         print("=== RESPUESTA $action (${response.statusCode}) ===");
@@ -91,9 +85,6 @@ class ApiService {
     }
   }
 
-  // ==========================================================================
-  // ENCOLAR OPERACIÓN Y APLICAR EFECTOS LOCALES
-  // ==========================================================================
   static Future<void> _encolarOperacion(
       String action, Map<String, dynamic> payload) async {
     await QueueService.agregar(action: action, payload: payload);
@@ -102,10 +93,6 @@ class ApiService {
 
   static Future<void> _aplicarEfectosLocales(
       String action, Map<String, dynamic> payload) async {
-    // ═══ FIX V244: solo acciones que mutan saldos tocan el cache ═══
-    // Evita que GETs (obtenerColaNomina, obtenerHistorialTransacciones, ...)
-    // sobrescriban el cache con un formato reducido {'saldos': {...}},
-    // perdiendo saldosMap / saldos[] que guarda obtenerSaldos.
     const accionesQueAfectanSaldos = {
       'registrarOperacion',
       'registrarTraspaso',
@@ -206,9 +193,6 @@ class ApiService {
     await CacheService.guardarSaldos({'saldos': saldos});
   }
 
-  // ==========================================================================
-  // SINCRONIZAR UN ITEM PENDIENTE
-  // ==========================================================================
   static Future<Map<String, dynamic>> sincronizarItem(
       String action, Map<String, dynamic> payload) async {
     return await _postConManejoRedirect(
@@ -218,10 +202,6 @@ class ApiService {
     );
   }
 
-  // ==========================================================================
-  // GETS
-  // ==========================================================================
-
   static Future<Map<String, dynamic>> obtenerTasas() async {
     if (await CacheService.tasasFrescas()) {
       final cache = await CacheService.leerTasas();
@@ -229,9 +209,7 @@ class ApiService {
     }
     try {
       final response = await http
-          .get(
-            Uri.parse("$urlAppScript?action=obtenerTasas"),
-          )
+          .get(Uri.parse("$urlAppScript?action=obtenerTasas"))
           .timeout(const Duration(seconds: 120));
       if (response.statusCode == 200) {
         final decoded = jsonDecode(response.body);
@@ -256,9 +234,8 @@ class ApiService {
   static Future<Map<String, dynamic>> obtenerTasasPorFecha(String fecha) async {
     try {
       final response = await http
-          .get(
-            Uri.parse("$urlAppScript?action=obtenerTasasPorFecha&fecha=$fecha"),
-          )
+          .get(Uri.parse(
+              "$urlAppScript?action=obtenerTasasPorFecha&fecha=$fecha"))
           .timeout(const Duration(seconds: 30));
 
       if (response.statusCode == 200) {
@@ -281,8 +258,6 @@ class ApiService {
     try {
       final ts = DateTime.now().millisecondsSinceEpoch;
       final uri = Uri.parse("$urlAppScript?action=obtenerSaldos&t=$ts");
-
-      // GET simple sin headers custom
       final response = await http.get(uri).timeout(const Duration(seconds: 15));
 
       if (response.statusCode == 200 && response.body.isNotEmpty) {
@@ -303,9 +278,7 @@ class ApiService {
   static Future<Map<String, dynamic>> verificarEstadoDelDia() async {
     try {
       final response = await http
-          .get(
-            Uri.parse("$urlAppScript?action=verificarEstadoDelDia"),
-          )
+          .get(Uri.parse("$urlAppScript?action=verificarEstadoDelDia"))
           .timeout(const Duration(seconds: 120));
       if (response.statusCode == 200) {
         final decoded = jsonDecode(response.body);
@@ -333,8 +306,7 @@ class ApiService {
     try {
       final response = await http
           .get(
-            Uri.parse("$urlAppScript?action=buscarTrabajador&cedula=$cedula"),
-          )
+              Uri.parse("$urlAppScript?action=buscarTrabajador&cedula=$cedula"))
           .timeout(const Duration(seconds: 120));
       if (response.statusCode == 200) {
         final decoded = jsonDecode(response.body);
@@ -362,39 +334,6 @@ class ApiService {
   static Future<Map<String, dynamic>> obtenerConsultasConFecha(
       String fechaDesde,
       {String? fechaHasta}) async {
-    Future<Map<String, dynamic>> obtenerResumenGerencial(String fecha) async {
-      try {
-        final response = await http
-            .get(
-              Uri.parse(
-                  "$urlAppScript?action=obtenerResumenGerencial&fecha=$fecha"),
-            )
-            .timeout(const Duration(seconds: 120));
-        if (response.statusCode == 200) {
-          final decoded = jsonDecode(response.body);
-          if (decoded is Map<String, dynamic>) {
-            return decoded;
-          }
-        }
-      } catch (e) {
-        if (kDebugMode) print("Error obtenerResumenGerencial: $e");
-      }
-      return {
-        "status": "ERROR",
-        "fecha": fecha,
-        "ventas": {"pos": 0, "pm": 0, "efectivo": 0, "divisas": 0},
-        "saldos": [],
-        "resumen": {
-          "ingresos": 0,
-          "egresos": 0,
-          "comisiones": 0,
-          "ganancia": 0,
-          "margen": 0
-        },
-        "categorias": []
-      };
-    }
-
     final fh = fechaHasta ?? fechaDesde;
     final key = "$fechaDesde|$fh";
 
@@ -405,10 +344,8 @@ class ApiService {
 
     try {
       final response = await http
-          .get(
-            Uri.parse(
-                "$urlAppScript?action=obtenerConsultasConFecha&fechaDesde=$fechaDesde&fechaHasta=$fh"),
-          )
+          .get(Uri.parse(
+              "$urlAppScript?action=obtenerConsultasConFecha&fechaDesde=$fechaDesde&fechaHasta=$fh"))
           .timeout(const Duration(seconds: 120));
       if (response.statusCode == 200) {
         final decoded = jsonDecode(response.body);
@@ -482,10 +419,8 @@ class ApiService {
       String fecha) async {
     try {
       final response = await http
-          .get(
-            Uri.parse(
-                "$urlAppScript?action=obtenerResumenGerencial&fecha=$fecha"),
-          )
+          .get(Uri.parse(
+              "$urlAppScript?action=obtenerResumenGerencial&fecha=$fecha"))
           .timeout(const Duration(seconds: 120));
       if (response.statusCode == 200) {
         final decoded = jsonDecode(response.body);
@@ -516,10 +451,8 @@ class ApiService {
       String fecha) async {
     try {
       final response = await http
-          .get(
-            Uri.parse(
-                "$urlAppScript?action=obtenerResumenDiarioPorCuenta&fecha=$fecha"),
-          )
+          .get(Uri.parse(
+              "$urlAppScript?action=obtenerResumenDiarioPorCuenta&fecha=$fecha"))
           .timeout(const Duration(seconds: 120));
       if (response.statusCode == 200) {
         final decoded = jsonDecode(response.body);
@@ -542,10 +475,6 @@ class ApiService {
       "cuentas": []
     };
   }
-
-  // ==========================================================================
-  // POSTS PÚBLICOS
-  // ==========================================================================
 
   static Future<Map<String, dynamic>> registrarAccionConRespuesta(
       String action, Map<String, dynamic> payload) async {
