@@ -24,10 +24,10 @@ class ModalTrabajador extends StatefulWidget {
 
 // Paleta clara moderna (acorde a la app)
 const Color _azulApp = Color(0xFF0D47A1);
-const Color _oroApp = Color(0xFFB45309); // dorado legible en claro
-const Color _oroHeader = Color(0xFFFBBF24); // dorado brillante sobre azul
+const Color _oroApp = Color(0xFFB45309);
+const Color _oroHeader = Color(0xFFFBBF24);
 const Color _verdeApp = Color(0xFF059669);
-const Color _bgOscuro = Color(0xFFF1F5F9); // fondo gris azulado suave
+const Color _bgOscuro = Color(0xFFF1F5F9);
 const Color _superficieCard = Color(0xFFFFFFFF);
 const Color _bordeSutil = Color(0xFFCBD5E1);
 
@@ -58,6 +58,15 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
   final TextEditingController _diasUtilAnualCtrl =
       TextEditingController(text: "30");
   final TextEditingController _adicionalMontoCtrl = TextEditingController();
+
+  // NUEVO: control de semana en liquidación/anticipo y descuento adelantos
+  bool _incluirSemanaEnLiquidacion = true;
+  DateTime _fechaCorteReferencia = DateTime.now();
+
+  bool _aplicarDescuentoAdelantos = false;
+  String _monedaDescuentoAdelantos = "USD";
+  final TextEditingController _descuentoAdelantosCtrl =
+      TextEditingController(text: "0.00");
 
   bool _aplicarDescuentoFaltas = false;
   String _monedaDescuentoFaltas = "USD";
@@ -106,7 +115,6 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
   double _totalDiasBeneficios = 0.0;
   String _metodoAplicado = "mensual_5";
 
-  // CORREGIDO: tipo genérico completo
   final List<Map<String, dynamic>> _adicionales = [];
   final List<String> _categoriasAdicional = [
     "Transporte",
@@ -154,10 +162,10 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
   final List<String> _tiposOperacion = [
     "Abono / Pago de Nómina",
     "Adelanto de Prest. Soc. + Beneficios",
+    "Anticipo / Corte de Antigüedad (LOTTT)",
     "Liquidación / Finiquito",
   ];
 
-  // CORREGIDO: tipo genérico completo
   final List<Map<String, dynamic>> _fuentesPago = [];
 
   final List<String> _cuentasBancos = [
@@ -194,6 +202,7 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
     _diasSemanaCtrl.dispose();
     _diasUtilAnualCtrl.dispose();
     _adicionalMontoCtrl.dispose();
+    _descuentoAdelantosCtrl.dispose();
     super.dispose();
   }
 
@@ -237,6 +246,9 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
     return DateTime.tryParse(s);
   }
 
+  bool get _esAnticipoAntiguedad =>
+      _tipoOperacion == "Anticipo / Corte de Antigüedad (LOTTT)";
+
   String _generarIdempKey() {
     final ced = _soloDigitos(_cedulaReal);
     if (_tipoOperacion == "Abono / Pago de Nómina") {
@@ -245,6 +257,10 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
     if (_tipoOperacion == "Liquidación / Finiquito") {
       final fe = DateFormat('yyyyMMdd').format(_fechaEgresoSeleccionada);
       return "LIQ-$ced-$fe";
+    }
+    if (_esAnticipoAntiguedad) {
+      final fc = DateFormat('yyyyMMdd').format(_fechaCorteReferencia);
+      return "COR-$ced-$fc";
     }
     _idempKeyPendiente ??= "ADE-$ced-${DateTime.now().millisecondsSinceEpoch}";
     return _idempKeyPendiente!;
@@ -260,6 +276,12 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
     _descuentoFaltasCtrl.text = "0.00";
     _diasSemanaCtrl.text = "7";
     _idempKeyPendiente = null;
+    // NUEVO:
+    _incluirSemanaEnLiquidacion = true;
+    _fechaCorteReferencia = DateTime.now();
+    _aplicarDescuentoAdelantos = false;
+    _monedaDescuentoAdelantos = "USD";
+    _descuentoAdelantosCtrl.text = "0.00";
   }
 
   void _prepararSiguienteTrabajador() {
@@ -445,7 +467,6 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
     double usd = _monedaDescuento == "Bs"
         ? (_tasaActual() > 0 ? _r2(raw / _tasaActual()) : 0.0)
         : _r2(raw);
-    // Tope: min(deuda pendiente, bruto disponible tras faltas)
     final disponible = _mathMax(0.0, _totalDivisasCalculado - _descFaltasUsd());
     final tope = math.min(_deudaPendiente, disponible);
     if (usd > tope) usd = tope;
@@ -460,6 +481,24 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
       return _tasaActual() > 0 ? _r2(raw / _tasaActual()) : 0.0;
     }
     return _r2(raw);
+  }
+
+  // NUEVO: descuento de adelantos de años anteriores
+  double _descAdelantosUsd() {
+    if (!_aplicarDescuentoAdelantos) return 0.0;
+    final raw = _parseNum(_descuentoAdelantosCtrl.text);
+    if (raw <= 0) return 0.0;
+    if (_monedaDescuentoAdelantos == "Bs") {
+      return _tasaActual() > 0 ? _r2(raw / _tasaActual()) : 0.0;
+    }
+    return _r2(raw);
+  }
+
+  double get _descAdelantosAplicadoUsd {
+    if (_tipoOperacion == "Liquidación / Finiquito" || _esAnticipoAntiguedad) {
+      return _descAdelantosUsd();
+    }
+    return 0.0;
   }
 
   double _totalFuentesBs() {
@@ -637,9 +676,14 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
     if (tasaActual <= 0) return;
 
     final ingreso = _parseFechaFlex(_fechaIngresoStr) ?? DateTime.now();
-    final hoy = (_tipoOperacion == "Liquidación / Finiquito")
+
+    final esLiquidacion = _tipoOperacion == "Liquidación / Finiquito";
+    final esAnticipoAntiguedad = _esAnticipoAntiguedad;
+    final esOperacionConBeneficios = _tipoOperacion != "Abono / Pago de Nómina";
+
+    final hoy = esLiquidacion
         ? _fechaEgresoSeleccionada
-        : DateTime.now();
+        : (esAnticipoAntiguedad ? _fechaCorteReferencia : DateTime.now());
 
     final d1 = math.min(ingreso.day, 30);
     final d2 = math.min(hoy.day, 30);
@@ -712,11 +756,18 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
     _diasUtilidades = 0.0;
     _totalDiasBeneficios = 0.0;
 
-    if (_tipoOperacion == "Abono / Pago de Nómina") {
+    // Toggle de semana: aplica a Nómina siempre; en Liquidación/Anticipo solo si está activo
+    final sumarSemana = _tipoOperacion == "Abono / Pago de Nómina" ||
+        ((esLiquidacion || esAnticipoAntiguedad) &&
+            _incluirSemanaEnLiquidacion);
+
+    if (sumarSemana) {
       _detalleSemana = _sueldoBase * factorSem;
       _detalleAyudaFamiliar = _ayudaFamiliar * factorSem;
       _detalleBonoAlimenticio = _bonoAlimenticio * factorSem;
-    } else {
+    }
+
+    if (esOperacionConBeneficios) {
       _diasPrestaciones = diasPrestFinal;
       _diasVacaciones = diasVacFrac;
       _diasUtilidades = diasUtilFrac;
@@ -726,12 +777,6 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
       _detallePrestaciones = _diasPrestaciones * _salarioIntegral;
       _detalleVacaciones = _diasVacaciones * _salarioDiario;
       _detalleUtilidades = _diasUtilidades * _salarioDiario;
-
-      if (_tipoOperacion == "Liquidación / Finiquito") {
-        _detalleSemana = _sueldoBase * factorSem;
-        _detalleAyudaFamiliar = _ayudaFamiliar * factorSem;
-        _detalleBonoAlimenticio = _bonoAlimenticio * factorSem;
-      }
     }
 
     final salExacto = _detalleSemana +
@@ -746,9 +791,17 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
     _totalDivisasCalculado =
         _r2(salExacto + noSalExacto + _totalAdicionalesUSD);
 
+    final descAdelantos =
+        (esLiquidacion || esAnticipoAntiguedad) ? _descAdelantosUsd() : 0.0;
+
     _montoNetoDivisas = _r2(
       _mathMax(
-          0.0, _totalDivisasCalculado - _descDeudaUsd() - _descFaltasUsd()),
+        0.0,
+        _totalDivisasCalculado -
+            _descDeudaUsd() -
+            _descFaltasUsd() -
+            descAdelantos,
+      ),
     );
     _montoCtrl.text = _r2(_montoNetoDivisas * tasaActual).toStringAsFixed(2);
     _detalleComision = _r2(_comisionFuentesBs() / tasaActual);
@@ -906,6 +959,27 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
     }
   }
 
+  // NUEVO: selector de fecha reutilizable (egreso o corte/anticipo)
+  Future<void> _seleccionarFechaOperacion({required bool esEgreso}) async {
+    final inicial = esEgreso ? _fechaEgresoSeleccionada : _fechaCorteReferencia;
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: inicial,
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2100),
+    );
+    if (picked != null) {
+      setState(() {
+        if (esEgreso) {
+          _fechaEgresoSeleccionada = picked;
+        } else {
+          _fechaCorteReferencia = picked;
+        }
+        _calcularValores();
+      });
+    }
+  }
+
   Future<void> _mostrarDialogoNuevoTrabajador() async {
     final res = await showDialog<bool>(
       context: context,
@@ -999,12 +1073,14 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
     if (!_encontrado || _procesando) return;
     setState(() => _procesando = true);
     try {
+      final fechaCorte = _esAnticipoAntiguedad
+          ? _fechaCorteReferencia
+          : _fechaEgresoSeleccionada;
       final res = await ApiService.registrarAccionConRespuesta(
         "guardarCorteTrabajador",
         {
           "cedula": _cedulaReal,
-          "fechaEgreso":
-              DateFormat('yyyy-MM-dd').format(_fechaEgresoSeleccionada),
+          "fechaEgreso": DateFormat('yyyy-MM-dd').format(fechaCorte),
           "sueldoMensualUsd": _sueldoBase * 4,
           "montoSemanaUsd": _sueldoBase,
           "diasSemana": _diasSemanaAplicados,
@@ -1015,7 +1091,7 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
       if (!mounted) return;
       setState(() => _procesando = false);
       if (res['status'] == 'SUCCESS') {
-        _snack("Corte guardado: ${res['folio'] ?? ''}");
+        _snack("Corte guardado: ${res['idTx'] ?? res['folio'] ?? ''}");
       } else {
         _snack(res['mensaje']?.toString() ?? "Error al guardar corte.",
             error: true);
@@ -1058,6 +1134,8 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
       return;
     }
 
+    _calcularValores();
+
     final tasaUsada = _tasaActual();
     final netoBs = _r2(_montoNetoDivisas * tasaUsada);
     final totalFuentes = _totalFuentesBs();
@@ -1072,6 +1150,7 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
 
     final descDeuda = _descDeudaUsd();
     final descFaltas = _descFaltasUsd();
+    final descAdelantos = _descAdelantosAplicadoUsd;
     final nuevoSaldoDeuda = _r2(_mathMax(0.0, _deudaPendiente - descDeuda));
     final esLiquidacion = _tipoOperacion == "Liquidación / Finiquito";
     final fechaEgreso = esLiquidacion
@@ -1108,6 +1187,12 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
         "origenFondos": _origenFondos,
         "fechaEgreso": fechaEgreso,
         "antiguedad": antiguedadStr,
+        // NUEVO:
+        "incluirSemanaEnLiquidacion": _incluirSemanaEnLiquidacion,
+        "fechaCorteReferencia":
+            DateFormat('yyyy-MM-dd').format(_fechaCorteReferencia),
+        "descuentoAdelantosAniosAnteriores": descAdelantos,
+        "monedaDescuentoAdelantos": _monedaDescuentoAdelantos,
       },
     );
 
@@ -1210,6 +1295,9 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
     final asignadoBs = _totalFuentesBs();
     final restanteBs = _r2(netoBs - asignadoBs);
     final esLiquidacion = _tipoOperacion == "Liquidación / Finiquito";
+    final esAnticipoAntiguedad = _esAnticipoAntiguedad;
+    final descAdelantos =
+        (esLiquidacion || esAnticipoAntiguedad) ? _descAdelantosUsd() : 0.0;
 
     final baseTheme = Theme.of(context);
     final modalTheme = baseTheme.copyWith(
@@ -1672,21 +1760,43 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                   ),
                                 ],
                               ),
-                              if (esLiquidacion) ...[
+                              // NUEVO: toggle semana + selector fecha (corte/egreso)
+                              if (esLiquidacion || esAnticipoAntiguedad) ...[
                                 const SizedBox(height: 8),
-                                Align(
-                                  alignment: Alignment.centerLeft,
-                                  child: OutlinedButton.icon(
-                                    style: OutlinedButton.styleFrom(
-                                      foregroundColor: _azulApp,
-                                      side: const BorderSide(color: _azulApp),
+                                Wrap(
+                                  spacing: 12,
+                                  runSpacing: 8,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    FilterChip(
+                                      selected: _incluirSemanaEnLiquidacion,
+                                      label: const Text(
+                                        "Incluir semana de trabajo",
+                                        style: TextStyle(
+                                            fontSize: 12, color: _txtPrimario),
+                                      ),
+                                      onSelected: (v) => setState(() {
+                                        _incluirSemanaEnLiquidacion = v;
+                                        _calcularValores();
+                                      }),
                                     ),
-                                    onPressed: _seleccionarFechaEgreso,
-                                    icon: const Icon(Icons.calendar_today,
-                                        size: 16),
-                                    label: Text(
-                                        "Fecha Egreso: ${DateFormat('yyyy-MM-dd').format(_fechaEgresoSeleccionada)}"),
-                                  ),
+                                    OutlinedButton.icon(
+                                      style: OutlinedButton.styleFrom(
+                                        foregroundColor: _azulApp,
+                                        side: const BorderSide(color: _azulApp),
+                                      ),
+                                      onPressed: () =>
+                                          _seleccionarFechaOperacion(
+                                              esEgreso: esLiquidacion),
+                                      icon: const Icon(Icons.calendar_today,
+                                          size: 16),
+                                      label: Text(
+                                        esLiquidacion
+                                            ? "Fecha Egreso: ${DateFormat('yyyy-MM-dd').format(_fechaEgresoSeleccionada)}"
+                                            : "Fecha Corte: ${DateFormat('yyyy-MM-dd').format(_fechaCorteReferencia)}",
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ],
                             ],
@@ -1744,6 +1854,9 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                         "Desc. préstamo", _descDeudaUsd(),
                                         colorValor: _rojoApp),
                                     _filaValor("Desc. faltas", _descFaltasUsd(),
+                                        colorValor: _rojoApp),
+                                    _filaValor(
+                                        "Desc. adelantos ant.", descAdelantos,
                                         colorValor: _rojoApp),
                                     _filaValor("NETO USD", _montoNetoDivisas,
                                         destacar: true, colorValor: _azulApp),
@@ -1933,6 +2046,58 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                   ),
                                 ],
                               ),
+                              // NUEVO: descuento adelantos años anteriores
+                              if (esLiquidacion || esAnticipoAntiguedad)
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 6,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    Checkbox(
+                                      value: _aplicarDescuentoAdelantos,
+                                      onChanged: (v) => setState(() {
+                                        _aplicarDescuentoAdelantos = v ?? false;
+                                        _calcularValores();
+                                      }),
+                                    ),
+                                    const Text("Adelantos años ant.",
+                                        style: TextStyle(
+                                            fontSize: 12, color: _txtPrimario)),
+                                    SizedBox(
+                                      width: 100,
+                                      child: TextField(
+                                        controller: _descuentoAdelantosCtrl,
+                                        keyboardType: TextInputType.number,
+                                        style: const TextStyle(
+                                            color: _txtPrimario, fontSize: 12),
+                                        onChanged: (_) =>
+                                            setState(() => _calcularValores()),
+                                      ),
+                                    ),
+                                    DropdownButton<String>(
+                                      value: _monedaDescuentoAdelantos,
+                                      dropdownColor: _superficieCard,
+                                      style: const TextStyle(
+                                          color: _txtPrimario, fontSize: 12),
+                                      items: const [
+                                        DropdownMenuItem(
+                                            value: "USD",
+                                            child: Text("USD",
+                                                style: TextStyle(
+                                                    color: _txtPrimario))),
+                                        DropdownMenuItem(
+                                            value: "Bs",
+                                            child: Text("Bs",
+                                                style: TextStyle(
+                                                    color: _txtPrimario))),
+                                      ],
+                                      onChanged: (v) => setState(() {
+                                        _monedaDescuentoAdelantos = v ?? "USD";
+                                        _calcularValores();
+                                      }),
+                                    ),
+                                  ],
+                                ),
                             ],
                           ),
                         ),
@@ -2154,7 +2319,7 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                 ),
                               ),
                             ),
-                            if (esLiquidacion)
+                            if (esLiquidacion || esAnticipoAntiguedad)
                               OutlinedButton.icon(
                                 style: OutlinedButton.styleFrom(
                                   foregroundColor: _azulApp,
