@@ -10,16 +10,30 @@ class ApiService {
   static const String urlAppScript =
       "https://script.google.com/macros/s/AKfycbxHbyaEfNTGUfiP9-JlqVfvmdtbUNGDyexhg7XKZ7KA02AG6zHWOBnwxj4Q9KTeYjP5AQ/exec";
 
+  static const Set<String> _accionesSoloLectura = {
+    'obtenerColaNomina',
+    'obtenerHistorialPrestamos',
+    'obtenerHistorialTransacciones',
+    'obtenerHistorialRecibos',
+    'obtenerDetalleRecibo',
+    'calcularLiquidacionTrabajador',
+  };
+
   static Future<Map<String, dynamic>> _postConManejoRedirect(
     String action,
     Map<String, dynamic> payload, {
     bool permitirCola = true,
   }) async {
+    final esLectura = _accionesSoloLectura.contains(action);
+    final permitirColaEfectivo = esLectura ? false : permitirCola;
+
     try {
-      payload['idempotenciaKey'] ??=
-          DateTime.now().millisecondsSinceEpoch.toString() +
-              "-" +
-              action.hashCode.toString();
+      if (!esLectura) {
+        payload['idempotenciaKey'] ??=
+            DateTime.now().millisecondsSinceEpoch.toString() +
+                "-" +
+                action.hashCode.toString();
+      }
 
       final payloadJson = jsonEncode(payload);
       final encodedPayload = Uri.encodeComponent(payloadJson);
@@ -42,11 +56,14 @@ class ApiService {
               return decoded;
             }
 
-            final esDuplicado = decoded['duplicado'] == true;
-            if (!esDuplicado) {
-              await _aplicarEfectosLocales(action, payload);
+            if (!esLectura) {
+              final esDuplicado = decoded['duplicado'] == true;
+              if (!esDuplicado) {
+                await _aplicarEfectosLocales(action, payload);
+              }
+              limpiarCacheConsultas();
+              await CacheService.marcarSaldosViejos();
             }
-            await CacheService.marcarSaldosViejos();
             return decoded;
           }
         } catch (e) {
@@ -54,7 +71,7 @@ class ApiService {
         }
       }
 
-      if (permitirCola) {
+      if (permitirColaEfectivo) {
         await _encolarOperacion(action, payload);
         return {
           'status': 'PENDIENTE',
@@ -66,12 +83,14 @@ class ApiService {
 
       return {
         "status": "ERROR",
-        "mensaje": "Servidor respondió con código ${response.statusCode}"
+        "mensaje": esLectura
+            ? "No se pudo consultar $action (HTTP ${response.statusCode})"
+            : "Servidor respondió con código ${response.statusCode}",
       };
     } catch (e) {
       if (kDebugMode) print("Error GET $action: $e");
 
-      if (permitirCola) {
+      if (permitirColaEfectivo) {
         await _encolarOperacion(action, payload);
         return {
           'status': 'PENDIENTE',
@@ -81,14 +100,20 @@ class ApiService {
         };
       }
 
-      return {"status": "ERROR", "mensaje": "Error de red: $e"};
+      return {
+        "status": "ERROR",
+        "mensaje":
+            esLectura ? "Error consultando $action: $e" : "Error de red: $e",
+      };
     }
   }
 
   static Future<void> _encolarOperacion(
       String action, Map<String, dynamic> payload) async {
+    if (_accionesSoloLectura.contains(action)) return;
     await QueueService.agregar(action: action, payload: payload);
     await _aplicarEfectosLocales(action, payload);
+    limpiarCacheConsultas();
   }
 
   static Future<void> _aplicarEfectosLocales(
@@ -98,6 +123,7 @@ class ApiService {
       'registrarTraspaso',
       'registrarCompraDivisa',
       'procesarOperacionTrabajador',
+      'registrarLiquidacionTrabajador',
       'registrarCierreJornada',
       'registrarIngreso',
       'registrarFaltante',
@@ -172,10 +198,32 @@ class ApiService {
         saldos[destino] = saldos[destino]! + montoDiv;
       }
     } else if (action == 'procesarOperacionTrabajador') {
-      final cta = payload['cuentaSalida']?.toString() ?? '';
-      final monto = (payload['montoBsCalculado'] as num?)?.toDouble() ?? 0;
-      if (saldos.containsKey(cta)) {
-        saldos[cta] = saldos[cta]! - monto;
+      if (payload['fuentesPago'] is List &&
+          (payload['fuentesPago'] as List).isNotEmpty) {
+        for (final f in payload['fuentesPago'] as List) {
+          if (f is Map) {
+            final cta = f['cuenta']?.toString() ?? '';
+            final monto = (f['monto'] as num?)?.toDouble() ?? 0;
+            final metodo = (f['metodo'] ?? '').toString().toUpperCase();
+            final com = metodo != 'EFECTIVO' ? monto * 0.003 : 0.0;
+            if (saldos.containsKey(cta)) {
+              saldos[cta] = saldos[cta]! - monto - com;
+            }
+          }
+        }
+      } else {
+        final cta = payload['cuentaSalida']?.toString() ?? '';
+        final monto = (payload['montoBsCalculado'] as num?)?.toDouble() ?? 0;
+        if (saldos.containsKey(cta)) {
+          saldos[cta] = saldos[cta]! - monto;
+        }
+      }
+    } else if (action == 'registrarLiquidacionTrabajador') {
+      final cta = payload['cuentaOrigen']?.toString() ?? '';
+      final monto = (payload['totalNetoBs'] as num?)?.toDouble() ?? 0;
+      final com = (payload['comisionBs'] as num?)?.toDouble() ?? 0;
+      if (cta.isNotEmpty && saldos.containsKey(cta)) {
+        saldos[cta] = saldos[cta]! - monto - com;
       }
     } else if (action == 'registrarCierreJornada') {
       if (payload['desglose'] is Map) {
@@ -190,7 +238,19 @@ class ApiService {
       }
     }
 
-    await CacheService.guardarSaldos({'saldos': saldos});
+    // Preserva estructura original del cache (saldosMap / saldos lista)
+    final nuevoCache = Map<String, dynamic>.from(cache);
+    if (nuevoCache['saldosMap'] is Map) {
+      nuevoCache['saldosMap'] = saldos;
+    }
+    if (nuevoCache['saldos'] is List) {
+      nuevoCache['saldos'] = saldos.entries
+          .map((e) => {'cuenta': e.key, 'monto': e.value})
+          .toList();
+    } else {
+      nuevoCache['saldos'] = saldos;
+    }
+    await CacheService.guardarSaldos(nuevoCache);
   }
 
   static Future<Map<String, dynamic>> sincronizarItem(
@@ -258,7 +318,7 @@ class ApiService {
     try {
       final ts = DateTime.now().millisecondsSinceEpoch;
       final uri = Uri.parse("$urlAppScript?action=obtenerSaldos&t=$ts");
-      final response = await http.get(uri).timeout(const Duration(seconds: 15));
+      final response = await http.get(uri).timeout(const Duration(seconds: 30));
 
       if (response.statusCode == 200 && response.body.isNotEmpty) {
         final decoded = jsonDecode(response.body);
@@ -478,7 +538,12 @@ class ApiService {
 
   static Future<Map<String, dynamic>> registrarAccionConRespuesta(
       String action, Map<String, dynamic> payload) async {
-    return await _postConManejoRedirect(action, payload);
+    final esLectura = _accionesSoloLectura.contains(action);
+    return await _postConManejoRedirect(
+      action,
+      payload,
+      permitirCola: !esLectura,
+    );
   }
 
   static Future<Map<String, dynamic>> registrarCierrePos({

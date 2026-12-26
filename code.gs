@@ -129,6 +129,8 @@ function manejarPeticionApi(action, payload) {
       action === "obtenerHistorialTransacciones" ||   // ═══ FIX V244: alias ModalTrabajador ═══
       action === "obtenerConciliacionPorCuenta" ||
       action === "obtenerDetalleRecibo" ||
+      action === "obtenerHistorialRecibos" ||
+      action === "calcularLiquidacionTrabajador" ||
       action === "obtenerEstadoFinanciero" ||
       action === "obtenerResumenCierreDiario" ||
       action === "obtenerResumenDiarioPorCuenta" ||
@@ -170,12 +172,9 @@ function manejarPeticionApi(action, payload) {
       else if (action === "obtenerHistorialPrestamos") resG = obtenerHistorialPrestamos(payload);
       // ═══ FIX V244: alias para ModalTrabajador ═══
       else if (action === "obtenerHistorialTransacciones") resG = obtenerHistorialPrestamos(payload);
+      else if (action === "obtenerHistorialRecibos") resG = obtenerHistorialRecibos(payload);
+      else if (action === "calcularLiquidacionTrabajador") resG = calcularLiquidacionTrabajador(payload);
       else if (action === "obtenerDetalleRecibo") resG = obtenerDetalleRecibo(payload);
-      else if (action === "obtenerEstadoFinanciero") resG = obtenerEstadoFinanciero(payload);
-      else if (action === "obtenerResumenCierreDiario") resG = obtenerResumenCierreDiario(payload);
-      else if (action === "obtenerColaNomina") resG = obtenerColaNomina(payload);
-      else if (action === "verificarPagoPeriodoTrabajador") resG = verificarPagoPeriodoTrabajador(payload);
-      else if (action === "auditarIntegridadSaldos") resG = auditarIntegridadSaldos(payload ? payload.dryRun : true);
     } catch (err) {
       return responderJSON({ status: "ERROR", mensaje: "Excepción GET: " + err.toString() });
     }
@@ -204,8 +203,9 @@ function manejarPeticionApi(action, payload) {
     else if (action === "registrarTraspaso") res = registrarTraspaso(payload);
     else if (action === "registrarCargoFijo") res = registrarCargoFijoMensual(payload);
     else if (action === "anularOperacion") res = anularOperacion(payload);
-    else if (action === "registrarNuevoTrabajador") res = registrarNuevoTrabajador(payload);
-    else if (action === "darDeBajaTrabajador") res = darDeBajaTrabajador(payload);
+    else if (action === "actualizarEstadoTrabajador") res = actualizarEstadoTrabajador(payload);
+    else if (action === "registrarLiquidacionTrabajador") res = registrarLiquidacionTrabajador(payload);
+    else if (action === "guardarCorteTrabajador") res = guardarCorteTrabajador(payload);
     return responderJSON(res);
   } catch (err) {
     return responderJSON({ status: "ERROR", mensaje: "Excepción POST: " + err.toString() });

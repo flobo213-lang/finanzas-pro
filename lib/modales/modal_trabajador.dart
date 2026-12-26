@@ -60,11 +60,15 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
 
   String _monedaDescuento = "USD";
   String _categoriaAdicionalTmp = "Transporte";
+  String _fuenteTasa = "BCV";
+  String _origenFondos = "ACUMULADO";
 
   bool _cargando = false;
   bool _procesando = false;
+  bool _cambiandoEstado = false;
   bool _aplicarDescuentoDeuda = false;
   bool _cargandoHistorial = false;
+  bool _cargandoRecibos = false;
 
   bool _modoColaActivo = false;
   bool _cargandoCola = false;
@@ -88,6 +92,7 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
   double _totalDiasBeneficios = 0.0;
   String _metodoAplicado = "mensual_5";
 
+  // CORREGIDO: tipo genérico completo
   final List<Map<String, dynamic>> _adicionales = [];
   final List<String> _categoriasAdicional = [
     "Transporte",
@@ -99,6 +104,7 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
   double _totalAdicionalesUSD = 0.0;
 
   List<dynamic> _historialPrestamos = [];
+  List<dynamic> _historialRecibos = [];
 
   bool _encontrado = false;
   bool _trabajadorInactivo = false;
@@ -134,9 +140,10 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
   final List<String> _tiposOperacion = [
     "Abono / Pago de Nómina",
     "Adelanto de Prest. Soc. + Beneficios",
-    "Liquidación / Finiquito"
+    "Liquidación / Finiquito",
   ];
 
+  // CORREGIDO: tipo genérico completo
   final List<Map<String, dynamic>> _fuentesPago = [];
 
   final List<String> _cuentasBancos = [
@@ -147,7 +154,7 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
     "BNC",
     "BDV",
     "Banesco",
-    "USDT"
+    "USDT",
   ];
 
   @override
@@ -192,6 +199,30 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
 
   String _soloDigitos(String raw) => raw.replaceAll(RegExp(r'[^0-9]'), '');
 
+  DateTime? _parseFechaFlex(String raw) {
+    final s = raw.trim();
+    if (s.isEmpty) return null;
+    final iso = RegExp(r'^(\d{4})-(\d{1,2})-(\d{1,2})').firstMatch(s);
+    if (iso != null) {
+      return DateTime(
+        int.parse(iso.group(1)!),
+        int.parse(iso.group(2)!),
+        int.parse(iso.group(3)!),
+        12,
+      );
+    }
+    final dmy = RegExp(r'^(\d{1,2})[/-](\d{1,2})[/-](\d{4})').firstMatch(s);
+    if (dmy != null) {
+      return DateTime(
+        int.parse(dmy.group(3)!),
+        int.parse(dmy.group(2)!),
+        int.parse(dmy.group(1)!),
+        12,
+      );
+    }
+    return DateTime.tryParse(s);
+  }
+
   String _generarIdempKey() {
     final ced = _soloDigitos(_cedulaReal);
     if (_tipoOperacion == "Abono / Pago de Nómina") {
@@ -228,10 +259,9 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            "¡Nómina $_periodoSemana completada! ($pagados/${_colaNomina.length} pagados)",
+            "Nómina $_periodoSemana completada ($pagados/${_colaNomina.length} pagados)",
             style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
           ),
-          backgroundColor: Colors.green.shade800,
         ),
       );
     }
@@ -272,6 +302,7 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
       _tipoOperacion = "Abono / Pago de Nómina";
       _metodoPrest = "mensual_5";
       _historialPrestamos.clear();
+      _historialRecibos.clear();
       _adicionales.clear();
       _totalAdicionalesUSD = 0.0;
       _descuentoDeudaCtrl.text = "0.00";
@@ -296,34 +327,20 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
   }
 
   Future<void> _iniciarColaNomina({DateTime? nuevaFechaRef}) async {
-    if (nuevaFechaRef != null) {
-      _actualizarPeriodoSemana(nuevaFechaRef);
-    }
-
+    if (nuevaFechaRef != null) _actualizarPeriodoSemana(nuevaFechaRef);
     setState(() => _cargandoCola = true);
-
     try {
       final res = await ApiService.registrarAccionConRespuesta(
         "obtenerColaNomina",
         {"periodoSemana": _periodoSemana},
       );
       if (!mounted) return;
-
       if (res['status'] != 'SUCCESS' && res['exito'] != true) {
         setState(() => _cargandoCola = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              res['mensaje']?.toString() ??
-                  "No se pudo cargar la cola. Verifica 'obtenerColaNomina' en Code.gs.",
-              style: const TextStyle(fontSize: 11),
-            ),
-            backgroundColor: Colors.red.shade800,
-          ),
-        );
+        _snack(res['mensaje']?.toString() ?? "No se pudo cargar la cola.",
+            error: true);
         return;
       }
-
       final listaRaw = res['trabajadores'] is List
           ? List<dynamic>.from(res['trabajadores'] as List)
           : <dynamic>[];
@@ -331,53 +348,43 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
           .whereType<Map>()
           .map((m) => Map<String, dynamic>.from(m))
           .toList();
-
       setState(() {
         _cargandoCola = false;
         _colaNomina = lista;
         _modoColaActivo = true;
         _indiceCola = -1;
       });
-
       if (lista.isEmpty) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text("No hay trabajadores ACTIVOS en NOMINA_PERSONAL.",
-                style: TextStyle(fontSize: 11)),
-            backgroundColor: Colors.orange,
-          ),
-        );
+        _snack("No hay trabajadores ACTIVOS en NOMINA_PERSONAL.", error: true);
         return;
       }
-
       final primerPendiente = _buscarSiguientePendiente(despuesDe: -1);
-      if (primerPendiente != -1) {
-        _cargarTrabajadorDeCola(primerPendiente);
-      } else {
-        _cargarTrabajadorDeCola(0);
-      }
-    } catch (e, st) {
-      debugPrint('Error cargando cola de nómina: $e\n$st');
+      _cargarTrabajadorDeCola(primerPendiente != -1 ? primerPendiente : 0);
+    } catch (e) {
       if (!mounted) return;
       setState(() => _cargandoCola = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text("Error al consultar cola de nómina: $e",
-              style: const TextStyle(fontSize: 11)),
-          backgroundColor: Colors.red.shade800,
-        ),
-      );
+      _snack("Error al consultar cola: $e", error: true);
     }
   }
 
   void _cargarTrabajadorDeCola(int idx) {
     if (idx < 0 || idx >= _colaNomina.length) return;
-    final item = _colaNomina[idx];
     setState(() {
       _indiceCola = idx;
       _tipoOperacion = "Abono / Pago de Nómina";
-      _seleccionarTrabajador(Map<String, dynamic>.from(item));
+      _seleccionarTrabajador(Map<String, dynamic>.from(_colaNomina[idx]));
     });
+  }
+
+  void _snack(String msg, {bool error = false}) {
+    if (!mounted) return;
+    final cs = Theme.of(context).colorScheme;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(msg, style: const TextStyle(fontSize: 11)),
+        backgroundColor: error ? cs.error : cs.primary,
+      ),
+    );
   }
 
   double _r2(double v) => (v * 100).roundToDouble() / 100;
@@ -424,7 +431,10 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
     double usd = _monedaDescuento == "Bs"
         ? (_tasaActual() > 0 ? _r2(raw / _tasaActual()) : 0.0)
         : _r2(raw);
-    if (usd > _deudaPendiente) usd = _deudaPendiente;
+    // Tope: min(deuda pendiente, bruto disponible tras faltas)
+    final disponible = _mathMax(0.0, _totalDivisasCalculado - _descFaltasUsd());
+    final tope = math.min(_deudaPendiente, disponible);
+    if (usd > tope) usd = tope;
     return _r2(usd);
   }
 
@@ -436,24 +446,6 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
       return _tasaActual() > 0 ? _r2(raw / _tasaActual()) : 0.0;
     }
     return _r2(raw);
-  }
-
-  String _textoLegal() {
-    if (_tipoOperacion == "Liquidación / Finiquito") {
-      return "HE RECIBIDO A MI ENTERA SATISFACCION EL PAGO DE MI LIQUIDACIÓN";
-    }
-    if (_tipoOperacion == "Adelanto de Prest. Soc. + Beneficios") {
-      return "HE RECIBIDO A MI ENTERA SATISFACCION EL ADELANTO SOLICITADO";
-    }
-    return "HE RECIBIDO A MI ENTERA SATISFACCION POR MI SEMANA DE TRABAJO";
-  }
-
-  String? _notaLegalBonoAlimenticio() {
-    if (_bonoAlimenticio <= 0) return null;
-    if (_modalidadBonoAlimenticio == "Efectivo") {
-      return "NOTA: El pago en efectivo del beneficio de alimentación puede ser considerado salario por jurisprudencia del TSJ.";
-    }
-    return "Beneficio de Alimentación otorgado conforme a la Ley de Alimentación para los Trabajadores.";
   }
 
   double _totalFuentesBs() {
@@ -477,15 +469,12 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
   void _agregarFuente() {
     final tasaActual = _tasaActual();
     if (tasaActual <= 0) return;
-
     _calcularValores();
     double monto = _parseNum(_montoFuenteTmpCtrl.text);
-    final netoBs = _r2(_montoNetoDivisas * tasaActual);
-    final restante = _r2(netoBs - _totalFuentesBs());
-
+    final restante =
+        _r2(_r2(_montoNetoDivisas * tasaActual) - _totalFuentesBs());
     if (monto <= 0 && restante > 0) monto = restante;
     if (monto <= 0 || monto > restante + 0.01) return;
-
     setState(() {
       _fuentesPago.add({
         "cuenta": _cuentaFuenteTmp,
@@ -532,7 +521,6 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
       _cargandoHistorial = true;
       _historialPrestamos = [];
     });
-
     List<dynamic> movimientos = [];
     try {
       final res = await ApiService.registrarAccionConRespuesta(
@@ -543,12 +531,76 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
         movimientos = List<dynamic>.from(res['historial'] as List);
       }
     } catch (_) {}
-
     if (!mounted || _soloDigitos(_cedulaReal) != _soloDigitos(cedula)) return;
     setState(() {
       _historialPrestamos = movimientos;
       _cargandoHistorial = false;
     });
+  }
+
+  Future<void> _cargarRecibos() async {
+    setState(() => _cargandoRecibos = true);
+    try {
+      final res = await ApiService.registrarAccionConRespuesta(
+        "obtenerHistorialRecibos",
+        {"tipo": "TODOS", "limite": 25},
+      );
+      if (!mounted) return;
+      final list = res['recibos'] is List
+          ? List<dynamic>.from(res['recibos'] as List)
+          : <dynamic>[];
+      setState(() {
+        _historialRecibos = list;
+        _cargandoRecibos = false;
+      });
+      if (!mounted) return;
+      showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text("Recibos y Cortes (V245)",
+              style: TextStyle(fontSize: 14)),
+          content: SizedBox(
+            width: 520,
+            child: _historialRecibos.isEmpty
+                ? const Text("Sin recibos registrados.")
+                : ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: _historialRecibos.length,
+                    separatorBuilder: (_, __) => const Divider(height: 1),
+                    itemBuilder: (_, i) {
+                      final r = _historialRecibos[i] is Map
+                          ? Map<String, dynamic>.from(
+                              _historialRecibos[i] as Map)
+                          : <String, dynamic>{};
+                      return ListTile(
+                        dense: true,
+                        title: Text("${r['idTx']} · ${r['nombre']}",
+                            style: const TextStyle(fontSize: 12)),
+                        subtitle: Text(
+                            "${r['tipo'] ?? r['tipoHoja']} · ${r['fecha']}",
+                            style: const TextStyle(fontSize: 10)),
+                        trailing: Text(
+                            "\$${_fmt.format(_toDouble(r['totalNetoUsd']))}",
+                            style: const TextStyle(
+                                fontSize: 12, fontWeight: FontWeight.bold)),
+                      );
+                    },
+                  ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text("Cerrar"),
+            ),
+          ],
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        setState(() => _cargandoRecibos = false);
+        _snack("No se pudo cargar recibos: $e", error: true);
+      }
+    }
   }
 
   void _recalcularAdicionales() {
@@ -570,7 +622,7 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
     final tasaActual = _tasaActual();
     if (tasaActual <= 0) return;
 
-    final ingreso = DateTime.tryParse(_fechaIngresoStr) ?? DateTime.now();
+    final ingreso = _parseFechaFlex(_fechaIngresoStr) ?? DateTime.now();
     final hoy = (_tipoOperacion == "Liquidación / Finiquito")
         ? _fechaEgresoSeleccionada
         : DateTime.now();
@@ -712,17 +764,13 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
         estadoStr == 'EGRESADO';
 
     _yaPagadoEnPeriodo = res['yaPagado'] == true;
-    if (_yaPagadoEnPeriodo) {
-      final fp = (res['fechaPago'] ?? '').toString();
-      final idtx = (res['idTxPago'] ?? '').toString();
-      _infoPagoExistente =
-          "Ya pagado en $_periodoSemana${fp.isNotEmpty ? ' ($fp)' : ''}${idtx.isNotEmpty ? ' · $idtx' : ''}";
-    } else {
-      _infoPagoExistente = "";
-    }
+    final fp = (res['fechaPago'] ?? '').toString();
+    final idtx = (res['idTxPago'] ?? '').toString();
+    _infoPagoExistente = _yaPagadoEnPeriodo
+        ? "Ya pagado en $_periodoSemana${fp.isNotEmpty ? ' ($fp)' : ''}${idtx.isNotEmpty ? ' · $idtx' : ''}"
+        : "";
 
-    _descuentoDeudaCtrl.text =
-        _deudaPendiente >= 5.0 ? "5.00" : _deudaPendiente.toStringAsFixed(2);
+    _descuentoDeudaCtrl.text = _deudaPendiente.toStringAsFixed(2);
     if (_trabajadorInactivo) _tipoOperacion = "Liquidación / Finiquito";
 
     _adicionales.clear();
@@ -749,12 +797,10 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
   Future<void> _buscarTrabajador({String? criterioOverride}) async {
     final cedula = (criterioOverride ?? _cedulaCtrl.text).trim();
     if (cedula.isEmpty) return;
-
     setState(() {
       _cargando = true;
       _historialPrestamos.clear();
     });
-
     try {
       final res = await ApiService.buscarTrabajadorCompleto(cedula);
       if (!mounted) return;
@@ -765,10 +811,69 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
         } else {
           _encontrado = false;
           _cedulaReal = "";
+          _snack("Trabajador no encontrado.", error: true);
         }
       });
     } catch (_) {
       if (mounted) setState(() => _cargando = false);
+    }
+  }
+
+  Future<void> _alternarEstadoTrabajador() async {
+    if (!_encontrado || _cedulaReal.isEmpty || _cambiandoEstado) return;
+    final nuevoEstado = _trabajadorInactivo ? "ACTIVO" : "INACTIVO";
+    final confirmar = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(
+          _trabajadorInactivo
+              ? "Reactivar trabajador"
+              : "Dar de baja trabajador",
+          style: const TextStyle(fontSize: 14),
+        ),
+        content: Text(
+          "$_nombreTrabajador (V-$_cedulaReal) pasará a estado $nuevoEstado.",
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text("Cancelar"),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text("Confirmar"),
+          ),
+        ],
+      ),
+    );
+    if (confirmar != true) return;
+
+    setState(() => _cambiandoEstado = true);
+    try {
+      final res = await ApiService.registrarAccionConRespuesta(
+        "actualizarEstadoTrabajador",
+        {
+          "cedula": _cedulaReal,
+          "estado": nuevoEstado,
+          "fechaEgreso": nuevoEstado == "INACTIVO"
+              ? DateFormat('yyyy-MM-dd').format(_fechaEgresoSeleccionada)
+              : "",
+        },
+      );
+      if (!mounted) return;
+      setState(() => _cambiandoEstado = false);
+      if (res['status'] == 'SUCCESS' || res['exito'] == true) {
+        setState(() => _trabajadorInactivo = nuevoEstado == "INACTIVO");
+        _snack("Estado actualizado a $nuevoEstado.");
+      } else {
+        _snack(res['mensaje']?.toString() ?? "No se pudo cambiar el estado.",
+            error: true);
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _cambiandoEstado = false);
+        _snack("Error al actualizar estado: $e", error: true);
+      }
     }
   }
 
@@ -791,84 +896,121 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
     final res = await showDialog<bool>(
       context: context,
       builder: (ctx) {
-        return AlertDialog(
-          title: const Text("Registrar Nuevo Trabajador",
-              style: TextStyle(fontSize: 14)),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: _nuevoCedulaCtrl,
-                  decoration: const InputDecoration(labelText: "Cédula"),
-                ),
-                TextField(
-                  controller: _nuevoNombreCtrl,
-                  decoration: const InputDecoration(labelText: "Nombre"),
-                ),
-                TextField(
-                  controller: _nuevoCargoCtrl,
-                  decoration: const InputDecoration(labelText: "Cargo"),
-                ),
-                TextField(
-                  controller: _nuevoSueldoCtrl,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(
-                      labelText: "Sueldo Base (semanal USD)"),
-                ),
-              ],
+        bool guardando = false;
+        return StatefulBuilder(
+          builder: (ctx, setLocal) => AlertDialog(
+            title: const Text("Registrar Nuevo Trabajador",
+                style: TextStyle(fontSize: 14)),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: _nuevoCedulaCtrl,
+                    decoration: const InputDecoration(labelText: "Cédula"),
+                  ),
+                  TextField(
+                    controller: _nuevoNombreCtrl,
+                    decoration: const InputDecoration(labelText: "Nombre"),
+                  ),
+                  TextField(
+                    controller: _nuevoCargoCtrl,
+                    decoration: const InputDecoration(labelText: "Cargo"),
+                  ),
+                  TextField(
+                    controller: _nuevoSueldoCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                        labelText: "Sueldo Base (semanal USD)"),
+                  ),
+                ],
+              ),
             ),
+            actions: [
+              TextButton(
+                onPressed: guardando ? null : () => Navigator.pop(ctx, false),
+                child: const Text("Cancelar"),
+              ),
+              ElevatedButton(
+                onPressed: guardando
+                    ? null
+                    : () async {
+                        final ced = _nuevoCedulaCtrl.text.trim();
+                        final nom = _nuevoNombreCtrl.text.trim();
+                        if (ced.isEmpty || nom.isEmpty) return;
+                        setLocal(() => guardando = true);
+                        final apiRes =
+                            await ApiService.registrarAccionConRespuesta(
+                          "registrarNuevoTrabajador",
+                          {
+                            "cedula": ced,
+                            "nombre": nom,
+                            "cargo": _nuevoCargoCtrl.text.trim(),
+                            "fechaIngreso":
+                                DateFormat('yyyy-MM-dd').format(DateTime.now()),
+                            "sueldoBase": _parseNum(_nuevoSueldoCtrl.text),
+                            "ayudaFamiliar": 0,
+                            "bonoAlimenticio": 0,
+                            "frecuencia": "Semanal",
+                          },
+                        );
+                        if (!ctx.mounted) return;
+                        if (apiRes['status'] == 'SUCCESS') {
+                          _nuevoCedulaCtrl.clear();
+                          _nuevoNombreCtrl.clear();
+                          _nuevoCargoCtrl.clear();
+                          _nuevoSueldoCtrl.clear();
+                          Navigator.pop(ctx, true);
+                        } else {
+                          setLocal(() => guardando = false);
+                          ScaffoldMessenger.of(ctx).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                  apiRes['mensaje']?.toString() ?? 'Error'),
+                            ),
+                          );
+                        }
+                      },
+                child: const Text("Guardar"),
+              ),
+            ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text("Cancelar"),
-            ),
-            ElevatedButton(
-              onPressed: () async {
-                final ced = _nuevoCedulaCtrl.text.trim();
-                final nom = _nuevoNombreCtrl.text.trim();
-                if (ced.isEmpty || nom.isEmpty) return;
-                final apiRes = await ApiService.registrarAccionConRespuesta(
-                  "registrarNuevoTrabajador",
-                  {
-                    "cedula": ced,
-                    "nombre": nom,
-                    "cargo": _nuevoCargoCtrl.text.trim(),
-                    "fechaIngreso":
-                        DateFormat('yyyy-MM-dd').format(DateTime.now()),
-                    "sueldoBase": _parseNum(_nuevoSueldoCtrl.text),
-                    "ayudaFamiliar": 0,
-                    "bonoAlimenticio": 0,
-                    "frecuencia": "Semanal",
-                  },
-                );
-                if (!mounted) return;
-                if (apiRes['status'] == 'SUCCESS') {
-                  Navigator.pop(ctx, true);
-                  _nuevoCedulaCtrl.clear();
-                  _nuevoNombreCtrl.clear();
-                  _nuevoCargoCtrl.clear();
-                  _nuevoSueldoCtrl.clear();
-                } else {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(apiRes['mensaje']?.toString() ?? 'Error'),
-                      backgroundColor: Colors.red,
-                    ),
-                  );
-                }
-              },
-              child: const Text("Guardar"),
-            ),
-          ],
         );
       },
     );
-    if (res == true) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Trabajador registrado")),
+    if (res == true) _snack("Trabajador registrado.");
+  }
+
+  Future<void> _guardarCorteInformativo() async {
+    if (!_encontrado || _procesando) return;
+    setState(() => _procesando = true);
+    try {
+      final res = await ApiService.registrarAccionConRespuesta(
+        "guardarCorteTrabajador",
+        {
+          "cedula": _cedulaReal,
+          "fechaEgreso":
+              DateFormat('yyyy-MM-dd').format(_fechaEgresoSeleccionada),
+          "sueldoMensualUsd": _sueldoBase * 4,
+          "montoSemanaUsd": _sueldoBase,
+          "diasSemana": _diasSemanaAplicados,
+          "tasa": _tasaActual(),
+          "fuenteTasa": _fuenteTasa,
+        },
       );
+      if (!mounted) return;
+      setState(() => _procesando = false);
+      if (res['status'] == 'SUCCESS') {
+        _snack("Corte guardado: ${res['folio'] ?? ''}");
+      } else {
+        _snack(res['mensaje']?.toString() ?? "Error al guardar corte.",
+            error: true);
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _procesando = false);
+        _snack("Error: $e", error: true);
+      }
     }
   }
 
@@ -907,13 +1049,8 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
     final totalFuentes = _totalFuentesBs();
 
     if (_fuentesPago.isEmpty || (totalFuentes - netoBs).abs() > 0.01) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content:
-              Text("Verifica fuentes de pago y que coincidan con el neto."),
-          backgroundColor: Colors.red,
-        ),
-      );
+      _snack("Verifica fuentes de pago y que coincidan con el neto.",
+          error: true);
       return;
     }
 
@@ -930,43 +1067,34 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
     final antiguedadStr =
         "$_anosTrabajados años, $_mesesTrabajados meses, $_diasTrabajados días";
 
-    final payload = {
-      "tipoOperacion": _tipoOperacion,
-      "periodoSemana": _periodoSemana,
-      "idempotenciaKey": idempKey,
-      "cedula": _cedulaReal,
-      "nombre": _nombreTrabajador,
-      "adicionales": _adicionales,
-      "montoTotal": _r2(_montoNetoDivisas),
-      "montoBruto": _r2(_totalDivisasCalculado),
-      "totalSalarial": _r2(_totalSalarial),
-      "totalNoSalarial": _r2(_totalNoSalarial),
-      "comisionBs": _r2(_comisionFuentesBs()),
-      "montoBsNeto": netoBs,
-      "descuentoDeuda": descDeuda,
-      "descuentoFaltas": descFaltas,
-      "deudaAnterior": _r2(_deudaPendiente),
-      "nuevoSaldoDeuda": nuevoSaldoDeuda,
-      "montoBsCalculado": _r2(totalFuentes),
-      "fuentesPago": _fuentesPago,
-      "cuentaSalida": _fuentesPago.first['cuenta'].toString(),
-      "tasaUSD": tasaUsada,
-      "fechaEgreso": fechaEgreso,
-      "notaLegal": _textoLegal(),
-      "detComision": _detalleComision,
-      "notaLegalBono": _notaLegalBonoAlimenticio(),
-      "detSemana": _r2(_detalleSemana),
-      "detPrestaciones": _r2(_detallePrestaciones),
-      "detVacaciones": _r2(_detalleVacaciones),
-      "detUtilidades": _r2(_detalleUtilidades),
-      "detAyudaFamiliar": _r2(_detalleAyudaFamiliar),
-      "detBonoAlimenticio": _r2(_detalleBonoAlimenticio),
-      "antiguedad": antiguedadStr,
-    };
-
     final res = await ApiService.registrarAccionConRespuesta(
       "procesarOperacionTrabajador",
-      payload,
+      {
+        "tipoOperacion": _tipoOperacion,
+        "periodoSemana": _periodoSemana,
+        "idempotenciaKey": idempKey,
+        "cedula": _cedulaReal,
+        "nombre": _nombreTrabajador,
+        "adicionales": _adicionales,
+        "montoTotal": _r2(_montoNetoDivisas),
+        "montoBruto": _r2(_totalDivisasCalculado),
+        "totalSalarial": _r2(_totalSalarial),
+        "totalNoSalarial": _r2(_totalNoSalarial),
+        "comisionBs": _r2(_comisionFuentesBs()),
+        "montoBsNeto": netoBs,
+        "descuentoDeuda": descDeuda,
+        "descuentoFaltas": descFaltas,
+        "deudaAnterior": _r2(_deudaPendiente),
+        "nuevoSaldoDeuda": nuevoSaldoDeuda,
+        "montoBsCalculado": _r2(totalFuentes),
+        "fuentesPago": _fuentesPago,
+        "cuentaSalida": _fuentesPago.first['cuenta'].toString(),
+        "tasaUSD": tasaUsada,
+        "fuenteTasa": _fuenteTasa,
+        "origenFondos": _origenFondos,
+        "fechaEgreso": fechaEgreso,
+        "antiguedad": antiguedadStr,
+      },
     );
 
     if (!mounted) return;
@@ -988,29 +1116,33 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
       }
       _prepararSiguienteTrabajador();
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(res['mensaje']?.toString() ?? "Error al registrar"),
-          backgroundColor: Colors.red.shade800,
-        ),
-      );
+      _snack(res['mensaje']?.toString() ?? "Error al registrar", error: true);
     }
   }
 
   Widget _card({required String title, required Widget child}) {
+    final cs = Theme.of(context).colorScheme;
     return Card(
-      elevation: 1,
+      elevation: 0,
       margin: const EdgeInsets.only(bottom: 10),
+      color: cs.surfaceContainerHighest.withValues(alpha: 0.45),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: BorderSide(color: cs.outlineVariant),
+      ),
       child: Padding(
         padding: const EdgeInsets.all(10),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(title,
-                style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 12,
-                    color: Colors.blue)),
+            Text(
+              title,
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 11.5,
+                color: cs.primary,
+              ),
+            ),
             const Divider(height: 12),
             child,
           ],
@@ -1025,10 +1157,11 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(label, style: const TextStyle(fontSize: 11)),
-          Text("$prefijo ${_fmt.format(valor)}",
-              style:
-                  const TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+          Flexible(child: Text(label, style: const TextStyle(fontSize: 11))),
+          Text(
+            "$prefijo ${_fmt.format(valor)}",
+            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+          ),
         ],
       ),
     );
@@ -1036,6 +1169,8 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final maxH = MediaQuery.sizeOf(context).height * 0.9;
     final tasa = _tasaActual();
     final netoBs = _r2(_montoNetoDivisas * tasa);
     final asignadoBs = _totalFuentesBs();
@@ -1044,46 +1179,68 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
 
     return Dialog(
       insetPadding: const EdgeInsets.all(16),
+      clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 920, maxHeight: 760),
+        constraints: BoxConstraints(maxWidth: 960, maxHeight: maxH),
         child: Column(
           children: [
             Container(
-              color: Colors.blue.shade800,
+              color: cs.primaryContainer,
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              child: Row(
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                runAlignment: WrapAlignment.center,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                runSpacing: 6,
                 children: [
-                  const Icon(Icons.assignment_ind,
-                      color: Colors.white, size: 18),
-                  const SizedBox(width: 8),
-                  const Expanded(
-                    child: Text(
-                      "Gestión, Nómina y Liquidaciones (LOTTT)",
-                      style: TextStyle(
-                          color: Colors.white,
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.assignment_ind,
+                          color: cs.onPrimaryContainer, size: 18),
+                      const SizedBox(width: 8),
+                      Text(
+                        "Nómina y Liquidaciones LOTTT",
+                        style: TextStyle(
+                          color: cs.onPrimaryContainer,
                           fontWeight: FontWeight.bold,
-                          fontSize: 13),
-                    ),
+                          fontSize: 13,
+                        ),
+                      ),
+                    ],
                   ),
-                  Text(
-                    _rangoSemanaTexto,
-                    style: const TextStyle(color: Colors.white70, fontSize: 11),
-                  ),
-                  const SizedBox(width: 10),
-                  TextButton.icon(
-                    onPressed:
-                        _cargandoCola ? null : () => _iniciarColaNomina(),
-                    icon: const Icon(Icons.play_arrow,
-                        color: Colors.amber, size: 16),
-                    label: Text(
-                      _modoColaActivo ? "Recargar Cola" : "Iniciar Cola",
-                      style: const TextStyle(color: Colors.amber, fontSize: 12),
-                    ),
-                  ),
-                  IconButton(
-                    onPressed: () => Navigator.pop(context),
-                    icon:
-                        const Icon(Icons.close, color: Colors.white, size: 18),
+                  Wrap(
+                    spacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        _rangoSemanaTexto,
+                        style: TextStyle(
+                            color: cs.onPrimaryContainer.withValues(alpha: 0.8),
+                            fontSize: 11),
+                      ),
+                      TextButton.icon(
+                        onPressed:
+                            _cargandoCola ? null : () => _iniciarColaNomina(),
+                        icon: const Icon(Icons.play_arrow, size: 16),
+                        label: Text(
+                          _modoColaActivo ? "Recargar Cola" : "Iniciar Cola",
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                      ),
+                      TextButton.icon(
+                        onPressed: _cargandoRecibos ? null : _cargarRecibos,
+                        icon: const Icon(Icons.receipt_long, size: 16),
+                        label: const Text("Recibos",
+                            style: TextStyle(fontSize: 12)),
+                      ),
+                      IconButton(
+                        onPressed: () => Navigator.pop(context),
+                        icon: Icon(Icons.close,
+                            color: cs.onPrimaryContainer, size: 18),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -1117,9 +1274,24 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                         IconButton(
                           tooltip: "Nuevo trabajador",
                           onPressed: _mostrarDialogoNuevoTrabajador,
-                          icon:
-                              const Icon(Icons.person_add, color: Colors.green),
+                          icon: Icon(Icons.person_add, color: cs.primary),
                         ),
+                        if (_encontrado)
+                          IconButton(
+                            tooltip: _trabajadorInactivo
+                                ? "Reactivar trabajador"
+                                : "Dar de baja trabajador",
+                            onPressed: _cambiandoEstado
+                                ? null
+                                : _alternarEstadoTrabajador,
+                            icon: Icon(
+                              _trabajadorInactivo
+                                  ? Icons.how_to_reg
+                                  : Icons.person_off,
+                              color:
+                                  _trabajadorInactivo ? cs.tertiary : cs.error,
+                            ),
+                          ),
                       ],
                     ),
                     if (_encontrado) ...[
@@ -1129,45 +1301,44 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Row(
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
-                                Expanded(
-                                  child: Text(
-                                    "$_nombreTrabajador (V-$_cedulaReal)",
-                                    style: const TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 13),
-                                  ),
+                                Text(
+                                  "$_nombreTrabajador (V-$_cedulaReal)",
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 13),
                                 ),
                                 if (_trabajadorInactivo)
-                                  const Chip(
-                                    label: Text("INACTIVO",
-                                        style: TextStyle(
-                                            fontSize: 10, color: Colors.white)),
-                                    backgroundColor: Colors.red,
+                                  Chip(
+                                    label: const Text("INACTIVO",
+                                        style: TextStyle(fontSize: 10)),
+                                    backgroundColor: cs.errorContainer,
                                   ),
                                 if (_yaPagadoEnPeriodo)
-                                  const Chip(
-                                    label: Text("YA PAGADO",
-                                        style: TextStyle(
-                                            fontSize: 10, color: Colors.white)),
-                                    backgroundColor: Colors.orange,
+                                  Chip(
+                                    label: const Text("YA PAGADO",
+                                        style: TextStyle(fontSize: 10)),
+                                    backgroundColor: cs.tertiaryContainer,
                                   ),
                               ],
                             ),
-                            const SizedBox(height: 4),
+                            const SizedBox(height: 6),
                             Wrap(
                               spacing: 14,
                               runSpacing: 4,
                               children: [
                                 Text(
-                                    "Sueldo semanal: \$${_sueldoBase.toStringAsFixed(2)}",
+                                    "Semanal: \$${_sueldoBase.toStringAsFixed(2)}",
                                     style: const TextStyle(fontSize: 11)),
                                 Text(
-                                    "Ayuda familiar: \$${_ayudaFamiliar.toStringAsFixed(2)}",
+                                    "Ayuda: \$${_ayudaFamiliar.toStringAsFixed(2)}",
                                     style: const TextStyle(fontSize: 11)),
                                 Text(
-                                    "Bono alimenticio: \$${_bonoAlimenticio.toStringAsFixed(2)}",
+                                    "Bono: \$${_bonoAlimenticio.toStringAsFixed(2)}",
                                     style: const TextStyle(fontSize: 11)),
                                 Text("Ingreso: $_fechaIngresoStr",
                                     style: const TextStyle(fontSize: 11)),
@@ -1179,9 +1350,9 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                 ),
                                 Text(
                                   "Deuda: \$${_deudaPendiente.toStringAsFixed(2)}",
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                       fontSize: 11,
-                                      color: Colors.red,
+                                      color: cs.error,
                                       fontWeight: FontWeight.bold),
                                 ),
                               ],
@@ -1190,9 +1361,9 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                               const SizedBox(height: 6),
                               Text(
                                 _infoPagoExistente,
-                                style: const TextStyle(
+                                style: TextStyle(
                                     fontSize: 11,
-                                    color: Colors.orange,
+                                    color: cs.tertiary,
                                     fontWeight: FontWeight.bold),
                               ),
                             ],
@@ -1200,14 +1371,15 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                         ),
                       ),
                       _card(
-                        title:
-                            "OPERACIÓN Y PARÁMETROS LOTTT (UTILIDADES / PRESTACIONES)",
+                        title: "OPERACIÓN Y PARÁMETROS LOTTT",
                         child: Column(
                           children: [
-                            Row(
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
                               children: [
-                                Expanded(
-                                  flex: 3,
+                                SizedBox(
+                                  width: 320,
                                   child: DropdownButtonFormField<String>(
                                     value: _tipoOperacion,
                                     decoration: const InputDecoration(
@@ -1231,9 +1403,8 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                     },
                                   ),
                                 ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  flex: 2,
+                                SizedBox(
+                                  width: 220,
                                   child: DropdownButtonFormField<String>(
                                     value: _metodoPrest,
                                     decoration: const InputDecoration(
@@ -1264,18 +1435,45 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                     },
                                   ),
                                 ),
+                                SizedBox(
+                                  width: 170,
+                                  child: DropdownButtonFormField<String>(
+                                    value: _fuenteTasa,
+                                    decoration: const InputDecoration(
+                                      labelText: "Fuente Tasa",
+                                      isDense: true,
+                                      border: OutlineInputBorder(),
+                                    ),
+                                    items: const [
+                                      DropdownMenuItem(
+                                          value: "BCV", child: Text("BCV")),
+                                      DropdownMenuItem(
+                                          value: "USD_PARALELO",
+                                          child: Text("Paralelo")),
+                                      DropdownMenuItem(
+                                          value: "USDT", child: Text("USDT")),
+                                    ],
+                                    onChanged: (v) {
+                                      if (v != null) {
+                                        setState(() => _fuenteTasa = v);
+                                      }
+                                    },
+                                  ),
+                                ),
                               ],
                             ),
                             const SizedBox(height: 8),
-                            Row(
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
                               children: [
-                                Expanded(
+                                SizedBox(
+                                  width: 210,
                                   child: TextField(
                                     controller: _diasUtilAnualCtrl,
                                     keyboardType: TextInputType.number,
                                     decoration: const InputDecoration(
-                                      labelText: "Días Utilidades Anuales",
-                                      helperText: "Default 30 (Art. 131 LOTTT)",
+                                      labelText: "Días Utilidades/Año",
                                       isDense: true,
                                       border: OutlineInputBorder(),
                                     ),
@@ -1283,14 +1481,13 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                         setState(() => _calcularValores()),
                                   ),
                                 ),
-                                const SizedBox(width: 8),
-                                Expanded(
+                                SizedBox(
+                                  width: 190,
                                   child: TextField(
                                     controller: _diasSemanaCtrl,
                                     keyboardType: TextInputType.number,
                                     decoration: const InputDecoration(
-                                      labelText: "Días Trabajados Semana",
-                                      helperText: "0 a 7 (default 7)",
+                                      labelText: "Días Semana (0-7)",
                                       isDense: true,
                                       border: OutlineInputBorder(),
                                     ),
@@ -1298,8 +1495,8 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                         setState(() => _calcularValores()),
                                   ),
                                 ),
-                                const SizedBox(width: 8),
-                                Expanded(
+                                SizedBox(
+                                  width: 170,
                                   child: TextField(
                                     controller: _tasaEspecialCtrl,
                                     keyboardType: TextInputType.number,
@@ -1312,24 +1509,43 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                         setState(() => _calcularValores()),
                                   ),
                                 ),
+                                SizedBox(
+                                  width: 190,
+                                  child: DropdownButtonFormField<String>(
+                                    value: _origenFondos,
+                                    decoration: const InputDecoration(
+                                      labelText: "Origen Fondos",
+                                      isDense: true,
+                                      border: OutlineInputBorder(),
+                                    ),
+                                    items: const [
+                                      DropdownMenuItem(
+                                          value: "ACUMULADO",
+                                          child: Text("Acumulado")),
+                                      DropdownMenuItem(
+                                          value: "CAJA", child: Text("Caja")),
+                                    ],
+                                    onChanged: (v) {
+                                      if (v != null) {
+                                        setState(() => _origenFondos = v);
+                                      }
+                                    },
+                                  ),
+                                ),
                               ],
                             ),
                             if (esLiquidacion) ...[
                               const SizedBox(height: 8),
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: OutlinedButton.icon(
-                                      onPressed: _seleccionarFechaEgreso,
-                                      icon: const Icon(Icons.calendar_today,
-                                          size: 16),
-                                      label: Text(
-                                        "Fecha Egreso: ${DateFormat('yyyy-MM-dd').format(_fechaEgresoSeleccionada)}",
-                                        style: const TextStyle(fontSize: 12),
-                                      ),
-                                    ),
+                              Align(
+                                alignment: Alignment.centerLeft,
+                                child: OutlinedButton.icon(
+                                  onPressed: _seleccionarFechaEgreso,
+                                  icon: const Icon(Icons.calendar_today,
+                                      size: 16),
+                                  label: Text(
+                                    "Fecha Egreso: ${DateFormat('yyyy-MM-dd').format(_fechaEgresoSeleccionada)}",
                                   ),
-                                ],
+                                ),
                               ),
                             ],
                           ],
@@ -1337,106 +1553,51 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                       ),
                       _card(
                         title: "DESGLOSE CALCULADO",
-                        child: Column(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                          "Salario diario: \$${_salarioDiario.toStringAsFixed(2)}",
-                                          style: const TextStyle(fontSize: 11)),
-                                      Text(
-                                          "Salario integral: \$${_salarioIntegral.toStringAsFixed(2)} (factor ${_factorIntegral.toStringAsFixed(4)})",
-                                          style: const TextStyle(fontSize: 11)),
-                                      Text("Método aplicado: $_metodoAplicado",
-                                          style: const TextStyle(
-                                              fontSize: 10,
-                                              color: Colors.grey)),
-                                    ],
-                                  ),
-                                ),
-                                Expanded(
-                                  child: Column(
-                                    children: [
-                                      _filaValor(
-                                          "Semana / Nómina", _detalleSemana),
-                                      _filaValor("Ayuda familiar",
-                                          _detalleAyudaFamiliar),
-                                      _filaValor("Bono alimenticio",
-                                          _detalleBonoAlimenticio),
-                                    ],
-                                  ),
-                                ),
-                              ],
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                      "Salario diario: \$${_salarioDiario.toStringAsFixed(2)}",
+                                      style: const TextStyle(fontSize: 11)),
+                                  Text(
+                                      "Integral: \$${_salarioIntegral.toStringAsFixed(2)} (x${_factorIntegral.toStringAsFixed(4)})",
+                                      style: const TextStyle(fontSize: 11)),
+                                  _filaValor(
+                                      "Prestaciones", _detallePrestaciones),
+                                  _filaValor("Vacaciones", _detalleVacaciones),
+                                  _filaValor("Utilidades", _detalleUtilidades),
+                                ],
+                              ),
                             ),
-                            const Divider(),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                          "Prestaciones: ${_diasPrestaciones.toStringAsFixed(2)} días",
-                                          style: const TextStyle(
-                                              fontSize: 11,
-                                              fontWeight: FontWeight.w600)),
-                                      _filaValor("  Subtotal prestaciones",
-                                          _detallePrestaciones),
-                                      const SizedBox(height: 4),
-                                      Text(
-                                          "Vacaciones + Bono: ${_diasVacaciones.toStringAsFixed(2)} días",
-                                          style: const TextStyle(
-                                              fontSize: 11,
-                                              fontWeight: FontWeight.w600)),
-                                      _filaValor("  Subtotal vacaciones",
-                                          _detalleVacaciones),
-                                      const SizedBox(height: 4),
-                                      Text(
-                                          "Utilidades (${_diasUtilAnualCtrl.text} días/año): ${_diasUtilidades.toStringAsFixed(2)} días frac.",
-                                          style: const TextStyle(
-                                              fontSize: 11,
-                                              fontWeight: FontWeight.w600)),
-                                      _filaValor("  Subtotal utilidades",
-                                          _detalleUtilidades),
-                                    ],
-                                  ),
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Column(
-                                    children: [
-                                      _filaValor(
-                                          "Total Salarial", _totalSalarial),
-                                      _filaValor("Total No Salarial",
-                                          _totalNoSalarial),
-                                      _filaValor(
-                                          "Adicionales", _totalAdicionalesUSD),
-                                      _filaValor("Total Bruto USD",
-                                          _totalDivisasCalculado),
-                                      const Divider(),
-                                      _filaValor("Descuento préstamo",
-                                          _descDeudaUsd()),
-                                      _filaValor(
-                                          "Descuento faltas", _descFaltasUsd()),
-                                      _filaValor("NETO A PAGAR USD",
-                                          _montoNetoDivisas),
-                                    ],
-                                  ),
-                                ),
-                              ],
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                children: [
+                                  _filaValor("Semana / Nómina", _detalleSemana),
+                                  _filaValor(
+                                      "Ayuda familiar", _detalleAyudaFamiliar),
+                                  _filaValor("Bono alimenticio",
+                                      _detalleBonoAlimenticio),
+                                  _filaValor(
+                                      "Adicionales", _totalAdicionalesUSD),
+                                  _filaValor("Total Bruto USD",
+                                      _totalDivisasCalculado),
+                                  const Divider(),
+                                  _filaValor("Desc. préstamo", _descDeudaUsd()),
+                                  _filaValor("Desc. faltas", _descFaltasUsd()),
+                                  _filaValor("NETO USD", _montoNetoDivisas),
+                                ],
+                              ),
                             ),
                           ],
                         ),
                       ),
                       _card(
-                        title:
-                            "PAGOS ADICIONALES (Transporte, Incentivo, Comisión, Viático, Otro)",
+                        title: "PAGOS ADICIONALES",
                         child: Column(
                           children: [
                             Row(
@@ -1445,9 +1606,8 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                   child: DropdownButtonFormField<String>(
                                     value: _categoriaAdicionalTmp,
                                     decoration: const InputDecoration(
-                                      isDense: true,
-                                      border: OutlineInputBorder(),
-                                    ),
+                                        isDense: true,
+                                        border: OutlineInputBorder()),
                                     items: _categoriasAdicional
                                         .map((c) => DropdownMenuItem(
                                             value: c,
@@ -1469,16 +1629,15 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                     controller: _adicionalMontoCtrl,
                                     keyboardType: TextInputType.number,
                                     decoration: const InputDecoration(
-                                      hintText: "Monto USD",
-                                      isDense: true,
-                                      border: OutlineInputBorder(),
-                                    ),
+                                        hintText: "Monto USD",
+                                        isDense: true,
+                                        border: OutlineInputBorder()),
                                   ),
                                 ),
                                 IconButton(
                                   onPressed: _agregarAdicional,
-                                  icon: const Icon(Icons.add_circle,
-                                      color: Colors.blue),
+                                  icon:
+                                      Icon(Icons.add_circle, color: cs.primary),
                                 ),
                               ],
                             ),
@@ -1496,8 +1655,8 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                             style:
                                                 const TextStyle(fontSize: 12)),
                                         IconButton(
-                                          icon: const Icon(Icons.delete,
-                                              size: 16, color: Colors.red),
+                                          icon: Icon(Icons.delete,
+                                              size: 16, color: cs.error),
                                           onPressed: () =>
                                               _quitarAdicional(e.key),
                                         ),
@@ -1505,24 +1664,17 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                     ),
                                   ),
                                 ),
-                            if (_adicionales.isNotEmpty)
-                              Align(
-                                alignment: Alignment.centerRight,
-                                child: Text(
-                                  "Total Adicionales: \$${_totalAdicionalesUSD.toStringAsFixed(2)}",
-                                  style: const TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 11),
-                                ),
-                              ),
                           ],
                         ),
                       ),
                       _card(
-                        title: "DESCUENTOS (Préstamo y Faltas)",
+                        title: "DESCUENTOS",
                         child: Column(
                           children: [
-                            Row(
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
                                 Checkbox(
                                   value: _aplicarDescuentoDeuda,
@@ -1531,12 +1683,10 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                     _calcularValores();
                                   }),
                                 ),
-                                const Expanded(
-                                  child: Text("Descontar Préstamo",
-                                      style: TextStyle(fontSize: 12)),
-                                ),
+                                const Text("Préstamo",
+                                    style: TextStyle(fontSize: 12)),
                                 SizedBox(
-                                  width: 90,
+                                  width: 100,
                                   child: TextField(
                                     controller: _descuentoDeudaCtrl,
                                     keyboardType: TextInputType.number,
@@ -1547,18 +1697,13 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                         setState(() => _calcularValores()),
                                   ),
                                 ),
-                                const SizedBox(width: 6),
                                 DropdownButton<String>(
                                   value: _monedaDescuento,
                                   items: const [
                                     DropdownMenuItem(
-                                        value: "USD",
-                                        child: Text("USD",
-                                            style: TextStyle(fontSize: 11))),
+                                        value: "USD", child: Text("USD")),
                                     DropdownMenuItem(
-                                        value: "Bs",
-                                        child: Text("Bs",
-                                            style: TextStyle(fontSize: 11))),
+                                        value: "Bs", child: Text("Bs")),
                                   ],
                                   onChanged: (v) => setState(() {
                                     _monedaDescuento = v ?? "USD";
@@ -1567,7 +1712,10 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                 ),
                               ],
                             ),
-                            Row(
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
                                 Checkbox(
                                   value: _aplicarDescuentoFaltas,
@@ -1576,12 +1724,10 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                     _calcularValores();
                                   }),
                                 ),
-                                const Expanded(
-                                  child: Text("Descontar Faltas / Días",
-                                      style: TextStyle(fontSize: 12)),
-                                ),
+                                const Text("Faltas",
+                                    style: TextStyle(fontSize: 12)),
                                 SizedBox(
-                                  width: 90,
+                                  width: 100,
                                   child: TextField(
                                     controller: _descuentoFaltasCtrl,
                                     keyboardType: TextInputType.number,
@@ -1592,18 +1738,13 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                         setState(() => _calcularValores()),
                                   ),
                                 ),
-                                const SizedBox(width: 6),
                                 DropdownButton<String>(
                                   value: _monedaDescuentoFaltas,
                                   items: const [
                                     DropdownMenuItem(
-                                        value: "USD",
-                                        child: Text("USD",
-                                            style: TextStyle(fontSize: 11))),
+                                        value: "USD", child: Text("USD")),
                                     DropdownMenuItem(
-                                        value: "Bs",
-                                        child: Text("Bs",
-                                            style: TextStyle(fontSize: 11))),
+                                        value: "Bs", child: Text("Bs")),
                                   ],
                                   onChanged: (v) => setState(() {
                                     _monedaDescuentoFaltas = v ?? "USD";
@@ -1673,16 +1814,15 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                           controller: _montoFuenteTmpCtrl,
                                           keyboardType: TextInputType.number,
                                           decoration: const InputDecoration(
-                                            hintText: "Monto Bs",
-                                            isDense: true,
-                                            border: OutlineInputBorder(),
-                                          ),
+                                              hintText: "Monto Bs",
+                                              isDense: true,
+                                              border: OutlineInputBorder()),
                                         ),
                                       ),
                                       IconButton(
                                         onPressed: _agregarFuente,
-                                        icon: const Icon(Icons.add_circle,
-                                            color: Colors.blue),
+                                        icon: Icon(Icons.add_circle,
+                                            color: cs.primary),
                                       ),
                                     ],
                                   ),
@@ -1698,13 +1838,12 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                             mainAxisSize: MainAxisSize.min,
                                             children: [
                                               Text(
-                                                  "${_fmt.format(e.value['monto'])} Bs",
+                                                  "${_fmt.format(_toDouble(e.value['monto']))} Bs",
                                                   style: const TextStyle(
                                                       fontSize: 11)),
                                               IconButton(
-                                                icon: const Icon(Icons.delete,
-                                                    size: 16,
-                                                    color: Colors.red),
+                                                icon: Icon(Icons.delete,
+                                                    size: 16, color: cs.error),
                                                 onPressed: () =>
                                                     _quitarFuente(e.key),
                                               ),
@@ -1717,7 +1856,7 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                   _filaValor("Neto Bs", netoBs, prefijo: "Bs"),
                                   _filaValor(
                                       "Comisiones est.", _detalleComision),
-                                  _filaValor("Total asignado Bs", asignadoBs,
+                                  _filaValor("Asignado Bs", asignadoBs,
                                       prefijo: "Bs"),
                                   _filaValor("Restante Bs", restanteBs,
                                       prefijo: "Bs"),
@@ -1729,7 +1868,7 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                           Expanded(
                             flex: 2,
                             child: _card(
-                              title: "HISTORIAL MOVIMIENTOS / PRÉSTAMOS",
+                              title: "PRÉSTAMOS",
                               child: _cargandoHistorial
                                   ? const Center(
                                       child: Padding(
@@ -1739,10 +1878,8 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                       ),
                                     )
                                   : _historialPrestamos.isEmpty
-                                      ? const Text(
-                                          "Sin movimientos de préstamo",
-                                          style: TextStyle(
-                                              fontSize: 11, color: Colors.grey))
+                                      ? const Text("Sin movimientos",
+                                          style: TextStyle(fontSize: 11))
                                       : Column(
                                           children: _historialPrestamos
                                               .take(10)
@@ -1777,24 +1914,27 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                         ],
                       ),
                       const SizedBox(height: 8),
-                      Row(
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
                         children: [
-                          Expanded(
+                          SizedBox(
+                            width: 340,
                             child: ElevatedButton.icon(
                               style: ElevatedButton.styleFrom(
-                                backgroundColor: Colors.blue.shade800,
-                                foregroundColor: Colors.white,
+                                backgroundColor: cs.primary,
+                                foregroundColor: cs.onPrimary,
                                 padding:
                                     const EdgeInsets.symmetric(vertical: 14),
                               ),
                               onPressed:
                                   _procesando ? null : _procesarOperacion,
                               icon: _procesando
-                                  ? const SizedBox(
+                                  ? SizedBox(
                                       width: 16,
                                       height: 16,
                                       child: CircularProgressIndicator(
-                                          strokeWidth: 2, color: Colors.white),
+                                          strokeWidth: 2, color: cs.onPrimary),
                                     )
                                   : const Icon(Icons.save),
                               label: Text(
@@ -1806,7 +1946,13 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                               ),
                             ),
                           ),
-                          const SizedBox(width: 8),
+                          if (esLiquidacion)
+                            OutlinedButton.icon(
+                              onPressed:
+                                  _procesando ? null : _guardarCorteInformativo,
+                              icon: const Icon(Icons.bookmark_add, size: 18),
+                              label: const Text("Guardar Corte"),
+                            ),
                           OutlinedButton.icon(
                             onPressed: () => _imprimirComprobante({
                               'nombre': _nombreTrabajador,
