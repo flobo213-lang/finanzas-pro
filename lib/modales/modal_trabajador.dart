@@ -22,6 +22,14 @@ class ModalTrabajador extends StatefulWidget {
   State<ModalTrabajador> createState() => _ModalTrabajadorState();
 }
 
+// Paleta oscura del modal
+const Color _azulApp = Color(0xFF1E3A8A);
+const Color _oroApp = Color(0xFFFBBF24);
+const Color _verdeApp = Color(0xFF10B981);
+const Color _bgOscuro = Color(0xFF0F172A);
+const Color _bordeSutil = Color(0xFF334155);
+const Color _superficieCard = Color(0xFF1E293B);
+
 class _ModalTrabajadorState extends State<ModalTrabajador> {
   final NumberFormat _fmt =
       NumberFormat.currency(locale: 'es_VE', symbol: '', decimalDigits: 2);
@@ -1121,14 +1129,13 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
   }
 
   Widget _card({required String title, required Widget child}) {
-    final cs = Theme.of(context).colorScheme;
     return Card(
       elevation: 0,
       margin: const EdgeInsets.only(bottom: 10),
-      color: cs.surfaceContainerHighest.withValues(alpha: 0.45),
+      color: _superficieCard,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(10),
-        side: BorderSide(color: cs.outlineVariant),
+        side: const BorderSide(color: _bordeSutil),
       ),
       child: Padding(
         padding: const EdgeInsets.all(10),
@@ -1137,13 +1144,13 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
           children: [
             Text(
               title,
-              style: TextStyle(
+              style: const TextStyle(
                 fontWeight: FontWeight.bold,
                 fontSize: 11.5,
-                color: cs.primary,
+                color: _oroApp,
               ),
             ),
-            const Divider(height: 12),
+            const Divider(height: 12, color: _bordeSutil),
             child,
           ],
         ),
@@ -1151,16 +1158,35 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
     );
   }
 
-  Widget _filaValor(String label, double valor, {String prefijo = "\$"}) {
+  Widget _filaValor(
+    String label,
+    double valor, {
+    String prefijo = "\$",
+    bool destacar = false,
+    Color? colorValor,
+  }) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 1.5),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Flexible(child: Text(label, style: const TextStyle(fontSize: 11))),
+          Flexible(
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 11,
+                color: destacar ? Colors.white : Colors.white70,
+                fontWeight: destacar ? FontWeight.bold : FontWeight.normal,
+              ),
+            ),
+          ),
           Text(
             "$prefijo ${_fmt.format(valor)}",
-            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: destacar ? FontWeight.bold : FontWeight.w600,
+              color: colorValor ?? Colors.white,
+            ),
           ),
         ],
       ),
@@ -1169,809 +1195,882 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final maxH = MediaQuery.sizeOf(context).height * 0.9;
+    final screen = MediaQuery.sizeOf(context);
+    final maxW = math.min(1140.0, screen.width - 32);
+    final maxH = screen.height * 0.92;
     final tasa = _tasaActual();
     final netoBs = _r2(_montoNetoDivisas * tasa);
     final asignadoBs = _totalFuentesBs();
     final restanteBs = _r2(netoBs - asignadoBs);
     final esLiquidacion = _tipoOperacion == "Liquidación / Finiquito";
 
-    return Dialog(
-      insetPadding: const EdgeInsets.all(16),
-      clipBehavior: Clip.antiAlias,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: 960, maxHeight: maxH),
-        child: Column(
-          children: [
-            Container(
-              color: cs.primaryContainer,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              child: Wrap(
-                alignment: WrapAlignment.spaceBetween,
-                runAlignment: WrapAlignment.center,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 8,
-                runSpacing: 6,
-                children: [
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.assignment_ind,
-                          color: cs.onPrimaryContainer, size: 18),
-                      const SizedBox(width: 8),
-                      Text(
-                        "Nómina y Liquidaciones LOTTT",
-                        style: TextStyle(
-                          color: cs.onPrimaryContainer,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 13,
-                        ),
-                      ),
-                    ],
-                  ),
-                  Wrap(
-                    spacing: 6,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      Text(
-                        _rangoSemanaTexto,
-                        style: TextStyle(
-                            color: cs.onPrimaryContainer.withValues(alpha: 0.8),
-                            fontSize: 11),
-                      ),
-                      TextButton.icon(
-                        onPressed:
-                            _cargandoCola ? null : () => _iniciarColaNomina(),
-                        icon: const Icon(Icons.play_arrow, size: 16),
-                        label: Text(
-                          _modoColaActivo ? "Recargar Cola" : "Iniciar Cola",
-                          style: const TextStyle(fontSize: 12),
-                        ),
-                      ),
-                      TextButton.icon(
-                        onPressed: _cargandoRecibos ? null : _cargarRecibos,
-                        icon: const Icon(Icons.receipt_long, size: 16),
-                        label: const Text("Recibos",
-                            style: TextStyle(fontSize: 12)),
-                      ),
-                      IconButton(
-                        onPressed: () => Navigator.pop(context),
-                        icon: Icon(Icons.close,
-                            color: cs.onPrimaryContainer, size: 18),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            Expanded(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(12),
-                child: Column(
+    final baseTheme = Theme.of(context);
+    final modalTheme = baseTheme.copyWith(
+      brightness: Brightness.dark,
+      colorScheme: ColorScheme.dark(
+        primary: _azulApp,
+        onPrimary: Colors.white,
+        secondary: _oroApp,
+        tertiary: _verdeApp,
+        surface: _bgOscuro,
+        onSurface: Colors.white,
+        outlineVariant: _bordeSutil,
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: _bgOscuro,
+        isDense: true,
+        labelStyle: const TextStyle(color: Colors.white70, fontSize: 11),
+        hintStyle: const TextStyle(color: Colors.white38, fontSize: 11),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(8),
+          borderSide: const BorderSide(color: _bordeSutil),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(8),
+          borderSide: const BorderSide(color: _oroApp, width: 1.4),
+        ),
+      ),
+    );
+
+    return Theme(
+      data: modalTheme,
+      child: Dialog(
+        backgroundColor: _bgOscuro,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: const BorderSide(color: _bordeSutil),
+        ),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: maxW, maxHeight: maxH),
+          child: Column(
+            children: [
+              Container(
+                color: _azulApp,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  runAlignment: WrapAlignment.center,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  runSpacing: 6,
                   children: [
                     Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: _cedulaCtrl,
-                            focusNode: _cedulaFocusNode,
-                            decoration: const InputDecoration(
-                              hintText: "Cédula o Nombre",
-                              isDense: true,
-                              border: OutlineInputBorder(),
-                            ),
-                            onSubmitted: (_) => _buscarTrabajador(),
+                      mainAxisSize: MainAxisSize.min,
+                      children: const [
+                        Icon(Icons.assignment_ind,
+                            color: Colors.white, size: 19),
+                        SizedBox(width: 8),
+                        Text(
+                          "Nómina y Liquidaciones LOTTT",
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 13.5,
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        ElevatedButton(
-                          onPressed:
-                              _cargando ? null : () => _buscarTrabajador(),
-                          child: const Text("Buscar"),
-                        ),
-                        const SizedBox(width: 6),
-                        IconButton(
-                          tooltip: "Nuevo trabajador",
-                          onPressed: _mostrarDialogoNuevoTrabajador,
-                          icon: Icon(Icons.person_add, color: cs.primary),
-                        ),
-                        if (_encontrado)
-                          IconButton(
-                            tooltip: _trabajadorInactivo
-                                ? "Reactivar trabajador"
-                                : "Dar de baja trabajador",
-                            onPressed: _cambiandoEstado
-                                ? null
-                                : _alternarEstadoTrabajador,
-                            icon: Icon(
-                              _trabajadorInactivo
-                                  ? Icons.how_to_reg
-                                  : Icons.person_off,
-                              color:
-                                  _trabajadorInactivo ? cs.tertiary : cs.error,
-                            ),
-                          ),
                       ],
                     ),
-                    if (_encontrado) ...[
-                      const SizedBox(height: 10),
-                      _card(
-                        title: "DATOS DEL TRABAJADOR",
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 4,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                Text(
-                                  "$_nombreTrabajador (V-$_cedulaReal)",
-                                  style: const TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 13),
-                                ),
-                                if (_trabajadorInactivo)
-                                  Chip(
-                                    label: const Text("INACTIVO",
-                                        style: TextStyle(fontSize: 10)),
-                                    backgroundColor: cs.errorContainer,
-                                  ),
-                                if (_yaPagadoEnPeriodo)
-                                  Chip(
-                                    label: const Text("YA PAGADO",
-                                        style: TextStyle(fontSize: 10)),
-                                    backgroundColor: cs.tertiaryContainer,
-                                  ),
-                              ],
+                    Wrap(
+                      spacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: Colors.black26,
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            _rangoSemanaTexto,
+                            style: const TextStyle(
+                                color: Colors.white, fontSize: 11),
+                          ),
+                        ),
+                        TextButton.icon(
+                          onPressed:
+                              _cargandoCola ? null : () => _iniciarColaNomina(),
+                          icon: const Icon(Icons.play_arrow,
+                              color: _oroApp, size: 16),
+                          label: Text(
+                            _modoColaActivo ? "Recargar Cola" : "Iniciar Cola",
+                            style:
+                                const TextStyle(color: _oroApp, fontSize: 12),
+                          ),
+                        ),
+                        TextButton.icon(
+                          onPressed: _cargandoRecibos ? null : _cargarRecibos,
+                          icon: const Icon(Icons.receipt_long,
+                              color: Colors.white, size: 16),
+                          label: const Text("Recibos",
+                              style:
+                                  TextStyle(color: Colors.white, fontSize: 12)),
+                        ),
+                        IconButton(
+                          onPressed: () => Navigator.pop(context),
+                          icon: const Icon(Icons.close,
+                              color: Colors.white, size: 18),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: _cedulaCtrl,
+                              focusNode: _cedulaFocusNode,
+                              style: const TextStyle(
+                                  color: Colors.white, fontSize: 12),
+                              decoration: const InputDecoration(
+                                  hintText: "Cédula o Nombre"),
+                              onSubmitted: (_) => _buscarTrabajador(),
                             ),
-                            const SizedBox(height: 6),
-                            Wrap(
-                              spacing: 14,
-                              runSpacing: 4,
-                              children: [
+                          ),
+                          const SizedBox(width: 8),
+                          ElevatedButton(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: _azulApp,
+                              foregroundColor: Colors.white,
+                            ),
+                            onPressed:
+                                _cargando ? null : () => _buscarTrabajador(),
+                            child: const Text("Buscar"),
+                          ),
+                          const SizedBox(width: 6),
+                          IconButton(
+                            tooltip: "Nuevo trabajador",
+                            onPressed: _mostrarDialogoNuevoTrabajador,
+                            icon: const Icon(Icons.person_add,
+                                color: Color(0xFF34D399)),
+                          ),
+                          if (_encontrado)
+                            IconButton(
+                              tooltip: _trabajadorInactivo
+                                  ? "Reactivar trabajador"
+                                  : "Dar de baja trabajador",
+                              onPressed: _cambiandoEstado
+                                  ? null
+                                  : _alternarEstadoTrabajador,
+                              icon: Icon(
+                                _trabajadorInactivo
+                                    ? Icons.how_to_reg
+                                    : Icons.person_off,
+                                color: _trabajadorInactivo
+                                    ? const Color(0xFF34D399)
+                                    : const Color(0xFFF87171),
+                              ),
+                            ),
+                        ],
+                      ),
+                      if (_encontrado) ...[
+                        const SizedBox(height: 10),
+                        _card(
+                          title: "DATOS DEL TRABAJADOR",
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 4,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  Text(
+                                    "$_nombreTrabajador (V-$_cedulaReal)",
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 13.5,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                  if (_trabajadorInactivo)
+                                    const Chip(
+                                      label: Text("INACTIVO",
+                                          style: TextStyle(
+                                              fontSize: 10,
+                                              color: Colors.white)),
+                                      backgroundColor: Color(0xFF991B1B),
+                                    ),
+                                  if (_yaPagadoEnPeriodo)
+                                    const Chip(
+                                      label: Text("YA PAGADO",
+                                          style: TextStyle(
+                                              fontSize: 10,
+                                              color: Colors.white)),
+                                      backgroundColor: Color(0xFF065F46),
+                                    ),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              Wrap(
+                                spacing: 14,
+                                runSpacing: 4,
+                                children: [
+                                  Text(
+                                      "Semanal: \$${_sueldoBase.toStringAsFixed(2)}",
+                                      style: const TextStyle(
+                                          fontSize: 11, color: Colors.white70)),
+                                  Text(
+                                      "Ayuda: \$${_ayudaFamiliar.toStringAsFixed(2)}",
+                                      style: const TextStyle(
+                                          fontSize: 11, color: Colors.white70)),
+                                  Text(
+                                      "Bono: \$${_bonoAlimenticio.toStringAsFixed(2)}",
+                                      style: const TextStyle(
+                                          fontSize: 11, color: Colors.white70)),
+                                  Text("Ingreso: $_fechaIngresoStr",
+                                      style: const TextStyle(
+                                          fontSize: 11, color: Colors.white70)),
+                                  Text(
+                                    "Antigüedad: $_anosTrabajados a, $_mesesTrabajados m, $_diasTrabajados d",
+                                    style: const TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                        color: Colors.white),
+                                  ),
+                                  Text(
+                                    "Deuda: \$${_deudaPendiente.toStringAsFixed(2)}",
+                                    style: const TextStyle(
+                                        fontSize: 11,
+                                        color: Color(0xFFF87171),
+                                        fontWeight: FontWeight.bold),
+                                  ),
+                                ],
+                              ),
+                              if (_infoPagoExistente.isNotEmpty) ...[
+                                const SizedBox(height: 6),
                                 Text(
-                                    "Semanal: \$${_sueldoBase.toStringAsFixed(2)}",
-                                    style: const TextStyle(fontSize: 11)),
-                                Text(
-                                    "Ayuda: \$${_ayudaFamiliar.toStringAsFixed(2)}",
-                                    style: const TextStyle(fontSize: 11)),
-                                Text(
-                                    "Bono: \$${_bonoAlimenticio.toStringAsFixed(2)}",
-                                    style: const TextStyle(fontSize: 11)),
-                                Text("Ingreso: $_fechaIngresoStr",
-                                    style: const TextStyle(fontSize: 11)),
-                                Text(
-                                  "Antigüedad: $_anosTrabajados a, $_mesesTrabajados m, $_diasTrabajados d",
+                                  _infoPagoExistente,
                                   style: const TextStyle(
                                       fontSize: 11,
-                                      fontWeight: FontWeight.w600),
-                                ),
-                                Text(
-                                  "Deuda: \$${_deudaPendiente.toStringAsFixed(2)}",
-                                  style: TextStyle(
-                                      fontSize: 11,
-                                      color: cs.error,
+                                      color: _oroApp,
                                       fontWeight: FontWeight.bold),
                                 ),
                               ],
-                            ),
-                            if (_infoPagoExistente.isNotEmpty) ...[
-                              const SizedBox(height: 6),
-                              Text(
-                                _infoPagoExistente,
-                                style: TextStyle(
-                                    fontSize: 11,
-                                    color: cs.tertiary,
-                                    fontWeight: FontWeight.bold),
-                              ),
                             ],
-                          ],
+                          ),
                         ),
-                      ),
-                      _card(
-                        title: "OPERACIÓN Y PARÁMETROS LOTTT",
-                        child: Column(
-                          children: [
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 8,
-                              children: [
-                                SizedBox(
-                                  width: 320,
-                                  child: DropdownButtonFormField<String>(
-                                    value: _tipoOperacion,
-                                    decoration: const InputDecoration(
-                                      labelText: "Tipo de Operación",
-                                      isDense: true,
-                                      border: OutlineInputBorder(),
+                        _card(
+                          title: "OPERACIÓN Y PARÁMETROS LOTTT",
+                          child: Column(
+                            children: [
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: [
+                                  SizedBox(
+                                    width: 340,
+                                    child: DropdownButtonFormField<String>(
+                                      value: _tipoOperacion,
+                                      dropdownColor: _superficieCard,
+                                      decoration: const InputDecoration(
+                                          labelText: "Tipo de Operación"),
+                                      items: _tiposOperacion
+                                          .map((t) => DropdownMenuItem(
+                                              value: t,
+                                              child: Text(t,
+                                                  style: const TextStyle(
+                                                      fontSize: 12))))
+                                          .toList(),
+                                      onChanged: (v) {
+                                        if (v == null) return;
+                                        setState(() {
+                                          _tipoOperacion = v;
+                                          _calcularValores();
+                                        });
+                                      },
                                     ),
-                                    items: _tiposOperacion
-                                        .map((t) => DropdownMenuItem(
-                                            value: t,
-                                            child: Text(t,
-                                                style: const TextStyle(
-                                                    fontSize: 12))))
-                                        .toList(),
-                                    onChanged: (v) {
-                                      if (v == null) return;
-                                      setState(() {
-                                        _tipoOperacion = v;
-                                        _calcularValores();
-                                      });
-                                    },
                                   ),
-                                ),
-                                SizedBox(
-                                  width: 220,
-                                  child: DropdownButtonFormField<String>(
-                                    value: _metodoPrest,
-                                    decoration: const InputDecoration(
-                                      labelText: "Método Prestaciones",
-                                      isDense: true,
-                                      border: OutlineInputBorder(),
+                                  SizedBox(
+                                    width: 220,
+                                    child: DropdownButtonFormField<String>(
+                                      value: _metodoPrest,
+                                      dropdownColor: _superficieCard,
+                                      decoration: const InputDecoration(
+                                          labelText: "Método Prestaciones"),
+                                      items: const [
+                                        DropdownMenuItem(
+                                            value: "mensual_5",
+                                            child: Text("Mensual 5 días",
+                                                style:
+                                                    TextStyle(fontSize: 11))),
+                                        DropdownMenuItem(
+                                            value: "trim_vencido",
+                                            child: Text("Trim. vencido",
+                                                style:
+                                                    TextStyle(fontSize: 11))),
+                                        DropdownMenuItem(
+                                            value: "trim_iniciado",
+                                            child: Text("Trim. iniciado",
+                                                style:
+                                                    TextStyle(fontSize: 11))),
+                                      ],
+                                      onChanged: (v) {
+                                        if (v == null) return;
+                                        setState(() {
+                                          _metodoPrest = v;
+                                          _calcularValores();
+                                        });
+                                      },
                                     ),
-                                    items: const [
-                                      DropdownMenuItem(
-                                          value: "mensual_5",
-                                          child: Text("Mensual 5 días",
-                                              style: TextStyle(fontSize: 11))),
-                                      DropdownMenuItem(
-                                          value: "trim_vencido",
-                                          child: Text("Trim. vencido",
-                                              style: TextStyle(fontSize: 11))),
-                                      DropdownMenuItem(
-                                          value: "trim_iniciado",
-                                          child: Text("Trim. iniciado",
-                                              style: TextStyle(fontSize: 11))),
-                                    ],
-                                    onChanged: (v) {
-                                      if (v == null) return;
-                                      setState(() {
-                                        _metodoPrest = v;
-                                        _calcularValores();
-                                      });
-                                    },
                                   ),
-                                ),
-                                SizedBox(
-                                  width: 170,
-                                  child: DropdownButtonFormField<String>(
-                                    value: _fuenteTasa,
-                                    decoration: const InputDecoration(
-                                      labelText: "Fuente Tasa",
-                                      isDense: true,
-                                      border: OutlineInputBorder(),
+                                  SizedBox(
+                                    width: 170,
+                                    child: DropdownButtonFormField<String>(
+                                      value: _fuenteTasa,
+                                      dropdownColor: _superficieCard,
+                                      decoration: const InputDecoration(
+                                          labelText: "Fuente Tasa"),
+                                      items: const [
+                                        DropdownMenuItem(
+                                            value: "BCV", child: Text("BCV")),
+                                        DropdownMenuItem(
+                                            value: "USD_PARALELO",
+                                            child: Text("Paralelo")),
+                                        DropdownMenuItem(
+                                            value: "USDT", child: Text("USDT")),
+                                      ],
+                                      onChanged: (v) {
+                                        if (v != null)
+                                          setState(() => _fuenteTasa = v);
+                                      },
                                     ),
-                                    items: const [
-                                      DropdownMenuItem(
-                                          value: "BCV", child: Text("BCV")),
-                                      DropdownMenuItem(
-                                          value: "USD_PARALELO",
-                                          child: Text("Paralelo")),
-                                      DropdownMenuItem(
-                                          value: "USDT", child: Text("USDT")),
-                                    ],
-                                    onChanged: (v) {
-                                      if (v != null) {
-                                        setState(() => _fuenteTasa = v);
-                                      }
-                                    },
                                   ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 8),
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 8,
-                              children: [
-                                SizedBox(
-                                  width: 210,
-                                  child: TextField(
-                                    controller: _diasUtilAnualCtrl,
-                                    keyboardType: TextInputType.number,
-                                    decoration: const InputDecoration(
-                                      labelText: "Días Utilidades/Año",
-                                      isDense: true,
-                                      border: OutlineInputBorder(),
-                                    ),
-                                    onChanged: (_) =>
-                                        setState(() => _calcularValores()),
-                                  ),
-                                ),
-                                SizedBox(
-                                  width: 190,
-                                  child: TextField(
-                                    controller: _diasSemanaCtrl,
-                                    keyboardType: TextInputType.number,
-                                    decoration: const InputDecoration(
-                                      labelText: "Días Semana (0-7)",
-                                      isDense: true,
-                                      border: OutlineInputBorder(),
-                                    ),
-                                    onChanged: (_) =>
-                                        setState(() => _calcularValores()),
-                                  ),
-                                ),
-                                SizedBox(
-                                  width: 170,
-                                  child: TextField(
-                                    controller: _tasaEspecialCtrl,
-                                    keyboardType: TextInputType.number,
-                                    decoration: const InputDecoration(
-                                      labelText: "Tasa USD",
-                                      isDense: true,
-                                      border: OutlineInputBorder(),
-                                    ),
-                                    onChanged: (_) =>
-                                        setState(() => _calcularValores()),
-                                  ),
-                                ),
-                                SizedBox(
-                                  width: 190,
-                                  child: DropdownButtonFormField<String>(
-                                    value: _origenFondos,
-                                    decoration: const InputDecoration(
-                                      labelText: "Origen Fondos",
-                                      isDense: true,
-                                      border: OutlineInputBorder(),
-                                    ),
-                                    items: const [
-                                      DropdownMenuItem(
-                                          value: "ACUMULADO",
-                                          child: Text("Acumulado")),
-                                      DropdownMenuItem(
-                                          value: "CAJA", child: Text("Caja")),
-                                    ],
-                                    onChanged: (v) {
-                                      if (v != null) {
-                                        setState(() => _origenFondos = v);
-                                      }
-                                    },
-                                  ),
-                                ),
-                              ],
-                            ),
-                            if (esLiquidacion) ...[
+                                ],
+                              ),
                               const SizedBox(height: 8),
-                              Align(
-                                alignment: Alignment.centerLeft,
-                                child: OutlinedButton.icon(
-                                  onPressed: _seleccionarFechaEgreso,
-                                  icon: const Icon(Icons.calendar_today,
-                                      size: 16),
-                                  label: Text(
-                                    "Fecha Egreso: ${DateFormat('yyyy-MM-dd').format(_fechaEgresoSeleccionada)}",
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: [
+                                  SizedBox(
+                                    width: 210,
+                                    child: TextField(
+                                      controller: _diasUtilAnualCtrl,
+                                      keyboardType: TextInputType.number,
+                                      decoration: const InputDecoration(
+                                          labelText: "Días Utilidades/Año"),
+                                      onChanged: (_) =>
+                                          setState(() => _calcularValores()),
+                                    ),
                                   ),
+                                  SizedBox(
+                                    width: 190,
+                                    child: TextField(
+                                      controller: _diasSemanaCtrl,
+                                      keyboardType: TextInputType.number,
+                                      decoration: const InputDecoration(
+                                          labelText: "Días Semana (0-7)"),
+                                      onChanged: (_) =>
+                                          setState(() => _calcularValores()),
+                                    ),
+                                  ),
+                                  SizedBox(
+                                    width: 170,
+                                    child: TextField(
+                                      controller: _tasaEspecialCtrl,
+                                      keyboardType: TextInputType.number,
+                                      decoration: const InputDecoration(
+                                          labelText: "Tasa USD"),
+                                      onChanged: (_) =>
+                                          setState(() => _calcularValores()),
+                                    ),
+                                  ),
+                                  SizedBox(
+                                    width: 190,
+                                    child: DropdownButtonFormField<String>(
+                                      value: _origenFondos,
+                                      dropdownColor: _superficieCard,
+                                      decoration: const InputDecoration(
+                                          labelText: "Origen Fondos"),
+                                      items: const [
+                                        DropdownMenuItem(
+                                            value: "ACUMULADO",
+                                            child: Text("Acumulado")),
+                                        DropdownMenuItem(
+                                            value: "CAJA", child: Text("Caja")),
+                                      ],
+                                      onChanged: (v) {
+                                        if (v != null)
+                                          setState(() => _origenFondos = v);
+                                      },
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              if (esLiquidacion) ...[
+                                const SizedBox(height: 8),
+                                Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: OutlinedButton.icon(
+                                    onPressed: _seleccionarFechaEgreso,
+                                    icon: const Icon(Icons.calendar_today,
+                                        size: 16),
+                                    label: Text(
+                                        "Fecha Egreso: ${DateFormat('yyyy-MM-dd').format(_fechaEgresoSeleccionada)}"),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                        _card(
+                          title: "DESGLOSE CALCULADO",
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                        "Salario diario: \$${_salarioDiario.toStringAsFixed(2)}",
+                                        style: const TextStyle(
+                                            fontSize: 11,
+                                            color: Colors.white70)),
+                                    Text(
+                                        "Integral: \$${_salarioIntegral.toStringAsFixed(2)} (x${_factorIntegral.toStringAsFixed(4)})",
+                                        style: const TextStyle(
+                                            fontSize: 11,
+                                            color: Colors.white70)),
+                                    const SizedBox(height: 4),
+                                    _filaValor(
+                                        "Prestaciones (${_diasPrestaciones.toStringAsFixed(1)} d)",
+                                        _detallePrestaciones),
+                                    _filaValor(
+                                        "Vacaciones (${_diasVacaciones.toStringAsFixed(1)} d)",
+                                        _detalleVacaciones),
+                                    _filaValor(
+                                        "Utilidades (${_diasUtilidades.toStringAsFixed(1)} d)",
+                                        _detalleUtilidades),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 16),
+                              Expanded(
+                                child: Column(
+                                  children: [
+                                    _filaValor(
+                                        "Semana / Nómina", _detalleSemana),
+                                    _filaValor("Ayuda familiar",
+                                        _detalleAyudaFamiliar),
+                                    _filaValor("Bono alimenticio",
+                                        _detalleBonoAlimenticio),
+                                    _filaValor(
+                                        "Adicionales", _totalAdicionalesUSD),
+                                    _filaValor("Total Bruto USD",
+                                        _totalDivisasCalculado,
+                                        destacar: true, colorValor: _oroApp),
+                                    const Divider(color: _bordeSutil),
+                                    _filaValor(
+                                        "Desc. préstamo", _descDeudaUsd(),
+                                        colorValor: const Color(0xFFF87171)),
+                                    _filaValor("Desc. faltas", _descFaltasUsd(),
+                                        colorValor: const Color(0xFFF87171)),
+                                    _filaValor("NETO USD", _montoNetoDivisas,
+                                        destacar: true),
+                                  ],
                                 ),
                               ),
                             ],
-                          ],
+                          ),
                         ),
-                      ),
-                      _card(
-                        title: "DESGLOSE CALCULADO",
-                        child: Row(
+                        _card(
+                          title: "PAGOS ADICIONALES",
+                          child: Column(
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: DropdownButtonFormField<String>(
+                                      value: _categoriaAdicionalTmp,
+                                      dropdownColor: _superficieCard,
+                                      items: _categoriasAdicional
+                                          .map((c) => DropdownMenuItem(
+                                              value: c,
+                                              child: Text(c,
+                                                  style: const TextStyle(
+                                                      fontSize: 12))))
+                                          .toList(),
+                                      onChanged: (v) {
+                                        if (v != null)
+                                          setState(
+                                              () => _categoriaAdicionalTmp = v);
+                                      },
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: TextField(
+                                      controller: _adicionalMontoCtrl,
+                                      keyboardType: TextInputType.number,
+                                      decoration: const InputDecoration(
+                                          hintText: "Monto USD"),
+                                    ),
+                                  ),
+                                  IconButton(
+                                    onPressed: _agregarAdicional,
+                                    icon: const Icon(Icons.add_circle,
+                                        color: _oroApp),
+                                  ),
+                                ],
+                              ),
+                              ..._adicionales.asMap().entries.map(
+                                    (e) => ListTile(
+                                      dense: true,
+                                      contentPadding: EdgeInsets.zero,
+                                      title: Text("${e.value['categoria']}",
+                                          style: const TextStyle(
+                                              fontSize: 12,
+                                              color: Colors.white)),
+                                      trailing: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Text(
+                                              "\$${_fmt.format(_toDouble(e.value['monto']))}",
+                                              style: const TextStyle(
+                                                  fontSize: 12,
+                                                  color: Colors.white)),
+                                          IconButton(
+                                            icon: const Icon(Icons.delete,
+                                                size: 16,
+                                                color: Color(0xFFF87171)),
+                                            onPressed: () =>
+                                                _quitarAdicional(e.key),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                            ],
+                          ),
+                        ),
+                        _card(
+                          title: "DESCUENTOS",
+                          child: Column(
+                            children: [
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 6,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  Checkbox(
+                                    value: _aplicarDescuentoDeuda,
+                                    onChanged: (v) => setState(() {
+                                      _aplicarDescuentoDeuda = v ?? false;
+                                      _calcularValores();
+                                    }),
+                                  ),
+                                  const Text("Préstamo",
+                                      style: TextStyle(
+                                          fontSize: 12, color: Colors.white)),
+                                  SizedBox(
+                                    width: 100,
+                                    child: TextField(
+                                      controller: _descuentoDeudaCtrl,
+                                      keyboardType: TextInputType.number,
+                                      onChanged: (_) =>
+                                          setState(() => _calcularValores()),
+                                    ),
+                                  ),
+                                  DropdownButton<String>(
+                                    value: _monedaDescuento,
+                                    dropdownColor: _superficieCard,
+                                    items: const [
+                                      DropdownMenuItem(
+                                          value: "USD", child: Text("USD")),
+                                      DropdownMenuItem(
+                                          value: "Bs", child: Text("Bs")),
+                                    ],
+                                    onChanged: (v) => setState(() {
+                                      _monedaDescuento = v ?? "USD";
+                                      _calcularValores();
+                                    }),
+                                  ),
+                                ],
+                              ),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 6,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  Checkbox(
+                                    value: _aplicarDescuentoFaltas,
+                                    onChanged: (v) => setState(() {
+                                      _aplicarDescuentoFaltas = v ?? false;
+                                      _calcularValores();
+                                    }),
+                                  ),
+                                  const Text("Faltas",
+                                      style: TextStyle(
+                                          fontSize: 12, color: Colors.white)),
+                                  SizedBox(
+                                    width: 100,
+                                    child: TextField(
+                                      controller: _descuentoFaltasCtrl,
+                                      keyboardType: TextInputType.number,
+                                      onChanged: (_) =>
+                                          setState(() => _calcularValores()),
+                                    ),
+                                  ),
+                                  DropdownButton<String>(
+                                    value: _monedaDescuentoFaltas,
+                                    dropdownColor: _superficieCard,
+                                    items: const [
+                                      DropdownMenuItem(
+                                          value: "USD", child: Text("USD")),
+                                      DropdownMenuItem(
+                                          value: "Bs", child: Text("Bs")),
+                                    ],
+                                    onChanged: (v) => setState(() {
+                                      _monedaDescuentoFaltas = v ?? "USD";
+                                      _calcularValores();
+                                    }),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                        Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                      "Salario diario: \$${_salarioDiario.toStringAsFixed(2)}",
-                                      style: const TextStyle(fontSize: 11)),
-                                  Text(
-                                      "Integral: \$${_salarioIntegral.toStringAsFixed(2)} (x${_factorIntegral.toStringAsFixed(4)})",
-                                      style: const TextStyle(fontSize: 11)),
-                                  _filaValor(
-                                      "Prestaciones", _detallePrestaciones),
-                                  _filaValor("Vacaciones", _detalleVacaciones),
-                                  _filaValor("Utilidades", _detalleUtilidades),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                children: [
-                                  _filaValor("Semana / Nómina", _detalleSemana),
-                                  _filaValor(
-                                      "Ayuda familiar", _detalleAyudaFamiliar),
-                                  _filaValor("Bono alimenticio",
-                                      _detalleBonoAlimenticio),
-                                  _filaValor(
-                                      "Adicionales", _totalAdicionalesUSD),
-                                  _filaValor("Total Bruto USD",
-                                      _totalDivisasCalculado),
-                                  const Divider(),
-                                  _filaValor("Desc. préstamo", _descDeudaUsd()),
-                                  _filaValor("Desc. faltas", _descFaltasUsd()),
-                                  _filaValor("NETO USD", _montoNetoDivisas),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      _card(
-                        title: "PAGOS ADICIONALES",
-                        child: Column(
-                          children: [
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: DropdownButtonFormField<String>(
-                                    value: _categoriaAdicionalTmp,
-                                    decoration: const InputDecoration(
-                                        isDense: true,
-                                        border: OutlineInputBorder()),
-                                    items: _categoriasAdicional
-                                        .map((c) => DropdownMenuItem(
-                                            value: c,
-                                            child: Text(c,
-                                                style: const TextStyle(
-                                                    fontSize: 12))))
-                                        .toList(),
-                                    onChanged: (v) {
-                                      if (v != null) {
-                                        setState(
-                                            () => _categoriaAdicionalTmp = v);
-                                      }
-                                    },
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: TextField(
-                                    controller: _adicionalMontoCtrl,
-                                    keyboardType: TextInputType.number,
-                                    decoration: const InputDecoration(
-                                        hintText: "Monto USD",
-                                        isDense: true,
-                                        border: OutlineInputBorder()),
-                                  ),
-                                ),
-                                IconButton(
-                                  onPressed: _agregarAdicional,
-                                  icon:
-                                      Icon(Icons.add_circle, color: cs.primary),
-                                ),
-                              ],
-                            ),
-                            ..._adicionales.asMap().entries.map(
-                                  (e) => ListTile(
-                                    dense: true,
-                                    contentPadding: EdgeInsets.zero,
-                                    title: Text("${e.value['categoria']}",
-                                        style: const TextStyle(fontSize: 12)),
-                                    trailing: Row(
-                                      mainAxisSize: MainAxisSize.min,
+                              flex: 3,
+                              child: _card(
+                                title: "FUENTES DE PAGO",
+                                child: Column(
+                                  children: [
+                                    Row(
                                       children: [
-                                        Text(
-                                            "\$${_fmt.format(_toDouble(e.value['monto']))}",
-                                            style:
-                                                const TextStyle(fontSize: 12)),
-                                        IconButton(
-                                          icon: Icon(Icons.delete,
-                                              size: 16, color: cs.error),
-                                          onPressed: () =>
-                                              _quitarAdicional(e.key),
+                                        Expanded(
+                                          child:
+                                              DropdownButtonFormField<String>(
+                                            value: _cuentaFuenteTmp,
+                                            isExpanded: true,
+                                            dropdownColor: _superficieCard,
+                                            items: _cuentasBancos
+                                                .map((c) => DropdownMenuItem(
+                                                    value: c,
+                                                    child: Text(c,
+                                                        style: const TextStyle(
+                                                            fontSize: 11))))
+                                                .toList(),
+                                            onChanged: (v) => setState(
+                                                () => _cuentaFuenteTmp = v!),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Expanded(
+                                          child:
+                                              DropdownButtonFormField<String>(
+                                            value: _metodoFuenteTmp,
+                                            isExpanded: true,
+                                            dropdownColor: _superficieCard,
+                                            items: _metodosFuente
+                                                .map((m) => DropdownMenuItem(
+                                                    value: m,
+                                                    child: Text(m,
+                                                        style: const TextStyle(
+                                                            fontSize: 11))))
+                                                .toList(),
+                                            onChanged: (v) => setState(
+                                                () => _metodoFuenteTmp = v!),
+                                          ),
                                         ),
                                       ],
                                     ),
-                                  ),
-                                ),
-                          ],
-                        ),
-                      ),
-                      _card(
-                        title: "DESCUENTOS",
-                        child: Column(
-                          children: [
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 6,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                Checkbox(
-                                  value: _aplicarDescuentoDeuda,
-                                  onChanged: (v) => setState(() {
-                                    _aplicarDescuentoDeuda = v ?? false;
-                                    _calcularValores();
-                                  }),
-                                ),
-                                const Text("Préstamo",
-                                    style: TextStyle(fontSize: 12)),
-                                SizedBox(
-                                  width: 100,
-                                  child: TextField(
-                                    controller: _descuentoDeudaCtrl,
-                                    keyboardType: TextInputType.number,
-                                    decoration: const InputDecoration(
-                                        isDense: true,
-                                        border: OutlineInputBorder()),
-                                    onChanged: (_) =>
-                                        setState(() => _calcularValores()),
-                                  ),
-                                ),
-                                DropdownButton<String>(
-                                  value: _monedaDescuento,
-                                  items: const [
-                                    DropdownMenuItem(
-                                        value: "USD", child: Text("USD")),
-                                    DropdownMenuItem(
-                                        value: "Bs", child: Text("Bs")),
-                                  ],
-                                  onChanged: (v) => setState(() {
-                                    _monedaDescuento = v ?? "USD";
-                                    _calcularValores();
-                                  }),
-                                ),
-                              ],
-                            ),
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 6,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                Checkbox(
-                                  value: _aplicarDescuentoFaltas,
-                                  onChanged: (v) => setState(() {
-                                    _aplicarDescuentoFaltas = v ?? false;
-                                    _calcularValores();
-                                  }),
-                                ),
-                                const Text("Faltas",
-                                    style: TextStyle(fontSize: 12)),
-                                SizedBox(
-                                  width: 100,
-                                  child: TextField(
-                                    controller: _descuentoFaltasCtrl,
-                                    keyboardType: TextInputType.number,
-                                    decoration: const InputDecoration(
-                                        isDense: true,
-                                        border: OutlineInputBorder()),
-                                    onChanged: (_) =>
-                                        setState(() => _calcularValores()),
-                                  ),
-                                ),
-                                DropdownButton<String>(
-                                  value: _monedaDescuentoFaltas,
-                                  items: const [
-                                    DropdownMenuItem(
-                                        value: "USD", child: Text("USD")),
-                                    DropdownMenuItem(
-                                        value: "Bs", child: Text("Bs")),
-                                  ],
-                                  onChanged: (v) => setState(() {
-                                    _monedaDescuentoFaltas = v ?? "USD";
-                                    _calcularValores();
-                                  }),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            flex: 3,
-                            child: _card(
-                              title: "FUENTES DE PAGO",
-                              child: Column(
-                                children: [
-                                  Row(
-                                    children: [
-                                      Expanded(
-                                        child: DropdownButtonFormField<String>(
-                                          value: _cuentaFuenteTmp,
-                                          isExpanded: true,
-                                          decoration: const InputDecoration(
-                                              isDense: true,
-                                              border: OutlineInputBorder()),
-                                          items: _cuentasBancos
-                                              .map((c) => DropdownMenuItem(
-                                                  value: c,
-                                                  child: Text(c,
-                                                      style: const TextStyle(
-                                                          fontSize: 11))))
-                                              .toList(),
-                                          onChanged: (v) => setState(
-                                              () => _cuentaFuenteTmp = v!),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 6),
-                                      Expanded(
-                                        child: DropdownButtonFormField<String>(
-                                          value: _metodoFuenteTmp,
-                                          isExpanded: true,
-                                          decoration: const InputDecoration(
-                                              isDense: true,
-                                              border: OutlineInputBorder()),
-                                          items: _metodosFuente
-                                              .map((m) => DropdownMenuItem(
-                                                  value: m,
-                                                  child: Text(m,
-                                                      style: const TextStyle(
-                                                          fontSize: 11))))
-                                              .toList(),
-                                          onChanged: (v) => setState(
-                                              () => _metodoFuenteTmp = v!),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 6),
-                                  Row(
-                                    children: [
-                                      Expanded(
-                                        child: TextField(
-                                          controller: _montoFuenteTmpCtrl,
-                                          keyboardType: TextInputType.number,
-                                          decoration: const InputDecoration(
-                                              hintText: "Monto Bs",
-                                              isDense: true,
-                                              border: OutlineInputBorder()),
-                                        ),
-                                      ),
-                                      IconButton(
-                                        onPressed: _agregarFuente,
-                                        icon: Icon(Icons.add_circle,
-                                            color: cs.primary),
-                                      ),
-                                    ],
-                                  ),
-                                  ..._fuentesPago.asMap().entries.map(
-                                        (e) => ListTile(
-                                          dense: true,
-                                          contentPadding: EdgeInsets.zero,
-                                          title: Text(
-                                              "${e.value['cuenta']} · ${e.value['metodo']}",
-                                              style: const TextStyle(
-                                                  fontSize: 11)),
-                                          trailing: Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              Text(
-                                                  "${_fmt.format(_toDouble(e.value['monto']))} Bs",
-                                                  style: const TextStyle(
-                                                      fontSize: 11)),
-                                              IconButton(
-                                                icon: Icon(Icons.delete,
-                                                    size: 16, color: cs.error),
-                                                onPressed: () =>
-                                                    _quitarFuente(e.key),
-                                              ),
-                                            ],
+                                    const SizedBox(height: 6),
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: TextField(
+                                            controller: _montoFuenteTmpCtrl,
+                                            keyboardType: TextInputType.number,
+                                            decoration: const InputDecoration(
+                                                hintText: "Monto Bs"),
                                           ),
                                         ),
-                                      ),
-                                  const Divider(),
-                                  _filaValor("Neto USD", _montoNetoDivisas),
-                                  _filaValor("Neto Bs", netoBs, prefijo: "Bs"),
-                                  _filaValor(
-                                      "Comisiones est.", _detalleComision),
-                                  _filaValor("Asignado Bs", asignadoBs,
-                                      prefijo: "Bs"),
-                                  _filaValor("Restante Bs", restanteBs,
-                                      prefijo: "Bs"),
-                                ],
+                                        IconButton(
+                                          onPressed: _agregarFuente,
+                                          icon: const Icon(Icons.add_circle,
+                                              color: _oroApp),
+                                        ),
+                                      ],
+                                    ),
+                                    ..._fuentesPago.asMap().entries.map(
+                                          (e) => ListTile(
+                                            dense: true,
+                                            contentPadding: EdgeInsets.zero,
+                                            title: Text(
+                                                "${e.value['cuenta']} · ${e.value['metodo']}",
+                                                style: const TextStyle(
+                                                    fontSize: 11,
+                                                    color: Colors.white)),
+                                            trailing: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Text(
+                                                    "${_fmt.format(e.value['monto'])} Bs",
+                                                    style: const TextStyle(
+                                                        fontSize: 11,
+                                                        color: Colors.white)),
+                                                IconButton(
+                                                  icon: const Icon(Icons.delete,
+                                                      size: 16,
+                                                      color: Color(0xFFF87171)),
+                                                  onPressed: () =>
+                                                      _quitarFuente(e.key),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                    const Divider(color: _bordeSutil),
+                                    _filaValor("Neto USD", _montoNetoDivisas),
+                                    _filaValor("Neto Bs", netoBs,
+                                        prefijo: "Bs"),
+                                    _filaValor(
+                                        "Comisiones est.", _detalleComision),
+                                    _filaValor("Asignado Bs", asignadoBs,
+                                        prefijo: "Bs"),
+                                    _filaValor("Restante Bs", restanteBs,
+                                        prefijo: "Bs"),
+                                  ],
+                                ),
                               ),
                             ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            flex: 2,
-                            child: _card(
-                              title: "PRÉSTAMOS",
-                              child: _cargandoHistorial
-                                  ? const Center(
-                                      child: Padding(
-                                        padding: EdgeInsets.all(8.0),
-                                        child: CircularProgressIndicator(
-                                            strokeWidth: 2),
-                                      ),
-                                    )
-                                  : _historialPrestamos.isEmpty
-                                      ? const Text("Sin movimientos",
-                                          style: TextStyle(fontSize: 11))
-                                      : Column(
-                                          children: _historialPrestamos
-                                              .take(10)
-                                              .map((h) {
-                                            final m = h is Map ? h : {};
-                                            return ListTile(
-                                              dense: true,
-                                              contentPadding: EdgeInsets.zero,
-                                              title: Text(
+                            const SizedBox(width: 10),
+                            Expanded(
+                              flex: 2,
+                              child: _card(
+                                title: "PRÉSTAMOS",
+                                child: _cargandoHistorial
+                                    ? const Center(
+                                        child: Padding(
+                                          padding: EdgeInsets.all(8.0),
+                                          child: CircularProgressIndicator(
+                                              strokeWidth: 2),
+                                        ),
+                                      )
+                                    : _historialPrestamos.isEmpty
+                                        ? const Text("Sin movimientos",
+                                            style: TextStyle(
+                                                fontSize: 11,
+                                                color: Colors.white70))
+                                        : Column(
+                                            children: _historialPrestamos
+                                                .take(10)
+                                                .map((h) {
+                                              final m = h is Map ? h : {};
+                                              return ListTile(
+                                                dense: true,
+                                                contentPadding: EdgeInsets.zero,
+                                                title: Text(
                                                   (m['concepto'] ?? '')
                                                       .toString(),
                                                   maxLines: 2,
                                                   overflow:
                                                       TextOverflow.ellipsis,
                                                   style: const TextStyle(
-                                                      fontSize: 10)),
-                                              subtitle: Text(
-                                                  (m['fecha'] ?? '').toString(),
-                                                  style: const TextStyle(
-                                                      fontSize: 9)),
-                                              trailing: Text(
+                                                      fontSize: 10,
+                                                      color: Colors.white),
+                                                ),
+                                                subtitle: Text(
+                                                    (m['fecha'] ?? '')
+                                                        .toString(),
+                                                    style: const TextStyle(
+                                                        fontSize: 9,
+                                                        color: Colors.white54)),
+                                                trailing: Text(
                                                   "\$${_fmt.format(_toDouble(m['monto']))}",
                                                   style: const TextStyle(
                                                       fontSize: 11,
                                                       fontWeight:
-                                                          FontWeight.bold)),
-                                            );
-                                          }).toList(),
-                                        ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          SizedBox(
-                            width: 340,
-                            child: ElevatedButton.icon(
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: cs.primary,
-                                foregroundColor: cs.onPrimary,
-                                padding:
-                                    const EdgeInsets.symmetric(vertical: 14),
-                              ),
-                              onPressed:
-                                  _procesando ? null : _procesarOperacion,
-                              icon: _procesando
-                                  ? SizedBox(
-                                      width: 16,
-                                      height: 16,
-                                      child: CircularProgressIndicator(
-                                          strokeWidth: 2, color: cs.onPrimary),
-                                    )
-                                  : const Icon(Icons.save),
-                              label: Text(
-                                _procesando
-                                    ? "Registrando..."
-                                    : "REGISTRAR Y GENERAR RECIBO",
-                                style: const TextStyle(
-                                    fontWeight: FontWeight.bold),
+                                                          FontWeight.bold,
+                                                      color: Colors.white),
+                                                ),
+                                              );
+                                            }).toList(),
+                                          ),
                               ),
                             ),
-                          ),
-                          if (esLiquidacion)
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 10,
+                          runSpacing: 8,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            SizedBox(
+                              width: 360,
+                              child: ElevatedButton.icon(
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: _verdeApp,
+                                  foregroundColor: Colors.white,
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 14),
+                                ),
+                                onPressed:
+                                    _procesando ? null : _procesarOperacion,
+                                icon: _procesando
+                                    ? const SizedBox(
+                                        width: 16,
+                                        height: 16,
+                                        child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            color: Colors.white),
+                                      )
+                                    : const Icon(Icons.check_circle_outline),
+                                label: Text(
+                                  _procesando
+                                      ? "Registrando..."
+                                      : "REGISTRAR Y GENERAR RECIBO",
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.bold),
+                                ),
+                              ),
+                            ),
+                            if (esLiquidacion)
+                              OutlinedButton.icon(
+                                onPressed: _procesando
+                                    ? null
+                                    : _guardarCorteInformativo,
+                                icon: const Icon(Icons.bookmark_add, size: 18),
+                                label: const Text("Guardar Corte"),
+                              ),
                             OutlinedButton.icon(
-                              onPressed:
-                                  _procesando ? null : _guardarCorteInformativo,
-                              icon: const Icon(Icons.bookmark_add, size: 18),
-                              label: const Text("Guardar Corte"),
+                              onPressed: () => _imprimirComprobante({
+                                'nombre': _nombreTrabajador,
+                                'cedula': _cedulaReal,
+                                'tipo': _tipoOperacion,
+                                'montoUSD': _montoNetoDivisas,
+                                'montoBs': netoBs,
+                              }, false),
+                              icon: const Icon(Icons.print, size: 18),
+                              label: const Text("Imprimir"),
                             ),
-                          OutlinedButton.icon(
-                            onPressed: () => _imprimirComprobante({
-                              'nombre': _nombreTrabajador,
-                              'cedula': _cedulaReal,
-                              'tipo': _tipoOperacion,
-                              'montoUSD': _montoNetoDivisas,
-                              'montoBs': netoBs,
-                            }, false),
-                            icon: const Icon(Icons.print, size: 18),
-                            label: const Text("Imprimir"),
-                          ),
-                        ],
-                      ),
+                          ],
+                        ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
