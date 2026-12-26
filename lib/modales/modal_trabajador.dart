@@ -22,13 +22,19 @@ class ModalTrabajador extends StatefulWidget {
   State<ModalTrabajador> createState() => _ModalTrabajadorState();
 }
 
-// Paleta oscura del modal
-const Color _azulApp = Color(0xFF1E3A8A);
-const Color _oroApp = Color(0xFFFBBF24);
-const Color _verdeApp = Color(0xFF10B981);
-const Color _bgOscuro = Color(0xFF0F172A);
-const Color _bordeSutil = Color(0xFF334155);
-const Color _superficieCard = Color(0xFF1E293B);
+// Paleta clara moderna (acorde a la app)
+const Color _azulApp = Color(0xFF0D47A1);
+const Color _oroApp = Color(0xFFB45309); // dorado legible en claro
+const Color _oroHeader = Color(0xFFFBBF24); // dorado brillante sobre azul
+const Color _verdeApp = Color(0xFF059669);
+const Color _bgOscuro = Color(0xFFF1F5F9); // fondo gris azulado suave
+const Color _superficieCard = Color(0xFFFFFFFF);
+const Color _bordeSutil = Color(0xFFCBD5E1);
+
+const Color _txtPrimario = Color(0xFF0F172A);
+const Color _txtSecundario = Color(0xFF475569);
+const Color _txtSuave = Color(0xFF64748B);
+const Color _rojoApp = Color(0xFFDC2626);
 
 class _ModalTrabajadorState extends State<ModalTrabajador> {
   final NumberFormat _fmt =
@@ -1130,9 +1136,10 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
 
   Widget _card({required String title, required Widget child}) {
     return Card(
-      elevation: 0,
+      elevation: 1,
       margin: const EdgeInsets.only(bottom: 10),
       color: _superficieCard,
+      shadowColor: Colors.black12,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(10),
         side: const BorderSide(color: _bordeSutil),
@@ -1147,7 +1154,7 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
               style: const TextStyle(
                 fontWeight: FontWeight.bold,
                 fontSize: 11.5,
-                color: _oroApp,
+                color: _azulApp,
               ),
             ),
             const Divider(height: 12, color: _bordeSutil),
@@ -1175,7 +1182,7 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
               label,
               style: TextStyle(
                 fontSize: 11,
-                color: destacar ? Colors.white : Colors.white70,
+                color: destacar ? _txtPrimario : _txtSecundario,
                 fontWeight: destacar ? FontWeight.bold : FontWeight.normal,
               ),
             ),
@@ -1185,7 +1192,7 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
             style: TextStyle(
               fontSize: 11,
               fontWeight: destacar ? FontWeight.bold : FontWeight.w600,
-              color: colorValor ?? Colors.white,
+              color: colorValor ?? _txtPrimario,
             ),
           ),
         ],
@@ -1206,29 +1213,34 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
 
     final baseTheme = Theme.of(context);
     final modalTheme = baseTheme.copyWith(
-      brightness: Brightness.dark,
-      colorScheme: ColorScheme.dark(
+      brightness: Brightness.light,
+      colorScheme: const ColorScheme.light(
         primary: _azulApp,
         onPrimary: Colors.white,
         secondary: _oroApp,
         tertiary: _verdeApp,
-        surface: _bgOscuro,
-        onSurface: Colors.white,
+        surface: _superficieCard,
+        onSurface: _txtPrimario,
         outlineVariant: _bordeSutil,
+        error: _rojoApp,
+      ),
+      textTheme: baseTheme.textTheme.apply(
+        bodyColor: _txtPrimario,
+        displayColor: _txtPrimario,
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: _bgOscuro,
+        fillColor: const Color(0xFFF8FAFC),
         isDense: true,
-        labelStyle: const TextStyle(color: Colors.white70, fontSize: 11),
-        hintStyle: const TextStyle(color: Colors.white38, fontSize: 11),
+        labelStyle: const TextStyle(color: _txtSecundario, fontSize: 11),
+        hintStyle: const TextStyle(color: _txtSuave, fontSize: 11),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(8),
           borderSide: const BorderSide(color: _bordeSutil),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(8),
-          borderSide: const BorderSide(color: _oroApp, width: 1.4),
+          borderSide: const BorderSide(color: _azulApp, width: 1.4),
         ),
       ),
     );
@@ -1248,7 +1260,13 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
           child: Column(
             children: [
               Container(
-                color: _azulApp,
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [Color(0xFF0D47A1), Color(0xFF1976D2)],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                ),
                 padding:
                     const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                 child: Wrap(
@@ -1258,9 +1276,9 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                   spacing: 8,
                   runSpacing: 6,
                   children: [
-                    Row(
+                    const Row(
                       mainAxisSize: MainAxisSize.min,
-                      children: const [
+                      children: [
                         Icon(Icons.assignment_ind,
                             color: Colors.white, size: 19),
                         SizedBox(width: 8),
@@ -1282,7 +1300,7 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                           padding: const EdgeInsets.symmetric(
                               horizontal: 8, vertical: 3),
                           decoration: BoxDecoration(
-                            color: Colors.black26,
+                            color: Colors.white.withValues(alpha: 0.16),
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Text(
@@ -1295,11 +1313,13 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                           onPressed:
                               _cargandoCola ? null : () => _iniciarColaNomina(),
                           icon: const Icon(Icons.play_arrow,
-                              color: _oroApp, size: 16),
+                              color: _oroHeader, size: 16),
                           label: Text(
                             _modoColaActivo ? "Recargar Cola" : "Iniciar Cola",
-                            style:
-                                const TextStyle(color: _oroApp, fontSize: 12),
+                            style: const TextStyle(
+                                color: _oroHeader,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600),
                           ),
                         ),
                         TextButton.icon(
@@ -1332,9 +1352,12 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                               controller: _cedulaCtrl,
                               focusNode: _cedulaFocusNode,
                               style: const TextStyle(
-                                  color: Colors.white, fontSize: 12),
+                                  color: _txtPrimario, fontSize: 12),
                               decoration: const InputDecoration(
-                                  hintText: "Cédula o Nombre"),
+                                hintText: "Cédula o Nombre",
+                                prefixIcon: Icon(Icons.search,
+                                    size: 18, color: _txtSuave),
+                              ),
                               onSubmitted: (_) => _buscarTrabajador(),
                             ),
                           ),
@@ -1343,17 +1366,22 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                             style: ElevatedButton.styleFrom(
                               backgroundColor: _azulApp,
                               foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 18, vertical: 14),
+                              shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(8)),
                             ),
                             onPressed:
                                 _cargando ? null : () => _buscarTrabajador(),
-                            child: const Text("Buscar"),
+                            child: const Text("Buscar",
+                                style: TextStyle(fontWeight: FontWeight.bold)),
                           ),
                           const SizedBox(width: 6),
                           IconButton(
                             tooltip: "Nuevo trabajador",
                             onPressed: _mostrarDialogoNuevoTrabajador,
-                            icon: const Icon(Icons.person_add,
-                                color: Color(0xFF34D399)),
+                            icon:
+                                const Icon(Icons.person_add, color: _verdeApp),
                           ),
                           if (_encontrado)
                             IconButton(
@@ -1367,9 +1395,8 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                 _trabajadorInactivo
                                     ? Icons.how_to_reg
                                     : Icons.person_off,
-                                color: _trabajadorInactivo
-                                    ? const Color(0xFF34D399)
-                                    : const Color(0xFFF87171),
+                                color:
+                                    _trabajadorInactivo ? _verdeApp : _rojoApp,
                               ),
                             ),
                         ],
@@ -1391,7 +1418,7 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                     style: const TextStyle(
                                       fontWeight: FontWeight.bold,
                                       fontSize: 13.5,
-                                      color: Colors.white,
+                                      color: _txtPrimario,
                                     ),
                                   ),
                                   if (_trabajadorInactivo)
@@ -1400,7 +1427,7 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                           style: TextStyle(
                                               fontSize: 10,
                                               color: Colors.white)),
-                                      backgroundColor: Color(0xFF991B1B),
+                                      backgroundColor: _rojoApp,
                                     ),
                                   if (_yaPagadoEnPeriodo)
                                     const Chip(
@@ -1408,7 +1435,7 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                           style: TextStyle(
                                               fontSize: 10,
                                               color: Colors.white)),
-                                      backgroundColor: Color(0xFF065F46),
+                                      backgroundColor: _verdeApp,
                                     ),
                                 ],
                               ),
@@ -1420,30 +1447,30 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                   Text(
                                       "Semanal: \$${_sueldoBase.toStringAsFixed(2)}",
                                       style: const TextStyle(
-                                          fontSize: 11, color: Colors.white70)),
+                                          fontSize: 11, color: _txtSecundario)),
                                   Text(
                                       "Ayuda: \$${_ayudaFamiliar.toStringAsFixed(2)}",
                                       style: const TextStyle(
-                                          fontSize: 11, color: Colors.white70)),
+                                          fontSize: 11, color: _txtSecundario)),
                                   Text(
                                       "Bono: \$${_bonoAlimenticio.toStringAsFixed(2)}",
                                       style: const TextStyle(
-                                          fontSize: 11, color: Colors.white70)),
+                                          fontSize: 11, color: _txtSecundario)),
                                   Text("Ingreso: $_fechaIngresoStr",
                                       style: const TextStyle(
-                                          fontSize: 11, color: Colors.white70)),
+                                          fontSize: 11, color: _txtSecundario)),
                                   Text(
                                     "Antigüedad: $_anosTrabajados a, $_mesesTrabajados m, $_diasTrabajados d",
                                     style: const TextStyle(
                                         fontSize: 11,
                                         fontWeight: FontWeight.w600,
-                                        color: Colors.white),
+                                        color: _txtPrimario),
                                   ),
                                   Text(
                                     "Deuda: \$${_deudaPendiente.toStringAsFixed(2)}",
                                     style: const TextStyle(
                                         fontSize: 11,
-                                        color: Color(0xFFF87171),
+                                        color: _rojoApp,
                                         fontWeight: FontWeight.bold),
                                   ),
                                 ],
@@ -1474,14 +1501,19 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                     child: DropdownButtonFormField<String>(
                                       value: _tipoOperacion,
                                       dropdownColor: _superficieCard,
+                                      style: const TextStyle(
+                                          color: _txtPrimario, fontSize: 12),
+                                      iconEnabledColor: _txtSecundario,
                                       decoration: const InputDecoration(
                                           labelText: "Tipo de Operación"),
                                       items: _tiposOperacion
                                           .map((t) => DropdownMenuItem(
-                                              value: t,
-                                              child: Text(t,
-                                                  style: const TextStyle(
-                                                      fontSize: 12))))
+                                                value: t,
+                                                child: Text(t,
+                                                    style: const TextStyle(
+                                                        color: _txtPrimario,
+                                                        fontSize: 12)),
+                                              ))
                                           .toList(),
                                       onChanged: (v) {
                                         if (v == null) return;
@@ -1497,24 +1529,30 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                     child: DropdownButtonFormField<String>(
                                       value: _metodoPrest,
                                       dropdownColor: _superficieCard,
+                                      style: const TextStyle(
+                                          color: _txtPrimario, fontSize: 12),
+                                      iconEnabledColor: _txtSecundario,
                                       decoration: const InputDecoration(
                                           labelText: "Método Prestaciones"),
                                       items: const [
                                         DropdownMenuItem(
                                             value: "mensual_5",
                                             child: Text("Mensual 5 días",
-                                                style:
-                                                    TextStyle(fontSize: 11))),
+                                                style: TextStyle(
+                                                    color: _txtPrimario,
+                                                    fontSize: 11))),
                                         DropdownMenuItem(
                                             value: "trim_vencido",
                                             child: Text("Trim. vencido",
-                                                style:
-                                                    TextStyle(fontSize: 11))),
+                                                style: TextStyle(
+                                                    color: _txtPrimario,
+                                                    fontSize: 11))),
                                         DropdownMenuItem(
                                             value: "trim_iniciado",
                                             child: Text("Trim. iniciado",
-                                                style:
-                                                    TextStyle(fontSize: 11))),
+                                                style: TextStyle(
+                                                    color: _txtPrimario,
+                                                    fontSize: 11))),
                                       ],
                                       onChanged: (v) {
                                         if (v == null) return;
@@ -1530,16 +1568,27 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                     child: DropdownButtonFormField<String>(
                                       value: _fuenteTasa,
                                       dropdownColor: _superficieCard,
+                                      style: const TextStyle(
+                                          color: _txtPrimario, fontSize: 12),
+                                      iconEnabledColor: _txtSecundario,
                                       decoration: const InputDecoration(
                                           labelText: "Fuente Tasa"),
                                       items: const [
                                         DropdownMenuItem(
-                                            value: "BCV", child: Text("BCV")),
+                                            value: "BCV",
+                                            child: Text("BCV",
+                                                style: TextStyle(
+                                                    color: _txtPrimario))),
                                         DropdownMenuItem(
                                             value: "USD_PARALELO",
-                                            child: Text("Paralelo")),
+                                            child: Text("Paralelo",
+                                                style: TextStyle(
+                                                    color: _txtPrimario))),
                                         DropdownMenuItem(
-                                            value: "USDT", child: Text("USDT")),
+                                            value: "USDT",
+                                            child: Text("USDT",
+                                                style: TextStyle(
+                                                    color: _txtPrimario))),
                                       ],
                                       onChanged: (v) {
                                         if (v != null)
@@ -1559,6 +1608,8 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                     child: TextField(
                                       controller: _diasUtilAnualCtrl,
                                       keyboardType: TextInputType.number,
+                                      style: const TextStyle(
+                                          color: _txtPrimario, fontSize: 12),
                                       decoration: const InputDecoration(
                                           labelText: "Días Utilidades/Año"),
                                       onChanged: (_) =>
@@ -1570,6 +1621,8 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                     child: TextField(
                                       controller: _diasSemanaCtrl,
                                       keyboardType: TextInputType.number,
+                                      style: const TextStyle(
+                                          color: _txtPrimario, fontSize: 12),
                                       decoration: const InputDecoration(
                                           labelText: "Días Semana (0-7)"),
                                       onChanged: (_) =>
@@ -1581,6 +1634,8 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                     child: TextField(
                                       controller: _tasaEspecialCtrl,
                                       keyboardType: TextInputType.number,
+                                      style: const TextStyle(
+                                          color: _txtPrimario, fontSize: 12),
                                       decoration: const InputDecoration(
                                           labelText: "Tasa USD"),
                                       onChanged: (_) =>
@@ -1592,14 +1647,22 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                     child: DropdownButtonFormField<String>(
                                       value: _origenFondos,
                                       dropdownColor: _superficieCard,
+                                      style: const TextStyle(
+                                          color: _txtPrimario, fontSize: 12),
+                                      iconEnabledColor: _txtSecundario,
                                       decoration: const InputDecoration(
                                           labelText: "Origen Fondos"),
                                       items: const [
                                         DropdownMenuItem(
                                             value: "ACUMULADO",
-                                            child: Text("Acumulado")),
+                                            child: Text("Acumulado",
+                                                style: TextStyle(
+                                                    color: _txtPrimario))),
                                         DropdownMenuItem(
-                                            value: "CAJA", child: Text("Caja")),
+                                            value: "CAJA",
+                                            child: Text("Caja",
+                                                style: TextStyle(
+                                                    color: _txtPrimario))),
                                       ],
                                       onChanged: (v) {
                                         if (v != null)
@@ -1614,6 +1677,10 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                 Align(
                                   alignment: Alignment.centerLeft,
                                   child: OutlinedButton.icon(
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: _azulApp,
+                                      side: const BorderSide(color: _azulApp),
+                                    ),
                                     onPressed: _seleccionarFechaEgreso,
                                     icon: const Icon(Icons.calendar_today,
                                         size: 16),
@@ -1638,12 +1705,12 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                         "Salario diario: \$${_salarioDiario.toStringAsFixed(2)}",
                                         style: const TextStyle(
                                             fontSize: 11,
-                                            color: Colors.white70)),
+                                            color: _txtSecundario)),
                                     Text(
                                         "Integral: \$${_salarioIntegral.toStringAsFixed(2)} (x${_factorIntegral.toStringAsFixed(4)})",
                                         style: const TextStyle(
                                             fontSize: 11,
-                                            color: Colors.white70)),
+                                            color: _txtSecundario)),
                                     const SizedBox(height: 4),
                                     _filaValor(
                                         "Prestaciones (${_diasPrestaciones.toStringAsFixed(1)} d)",
@@ -1675,11 +1742,11 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                     const Divider(color: _bordeSutil),
                                     _filaValor(
                                         "Desc. préstamo", _descDeudaUsd(),
-                                        colorValor: const Color(0xFFF87171)),
+                                        colorValor: _rojoApp),
                                     _filaValor("Desc. faltas", _descFaltasUsd(),
-                                        colorValor: const Color(0xFFF87171)),
+                                        colorValor: _rojoApp),
                                     _filaValor("NETO USD", _montoNetoDivisas,
-                                        destacar: true),
+                                        destacar: true, colorValor: _azulApp),
                                   ],
                                 ),
                               ),
@@ -1696,12 +1763,17 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                     child: DropdownButtonFormField<String>(
                                       value: _categoriaAdicionalTmp,
                                       dropdownColor: _superficieCard,
+                                      style: const TextStyle(
+                                          color: _txtPrimario, fontSize: 12),
+                                      iconEnabledColor: _txtSecundario,
                                       items: _categoriasAdicional
                                           .map((c) => DropdownMenuItem(
-                                              value: c,
-                                              child: Text(c,
-                                                  style: const TextStyle(
-                                                      fontSize: 12))))
+                                                value: c,
+                                                child: Text(c,
+                                                    style: const TextStyle(
+                                                        color: _txtPrimario,
+                                                        fontSize: 12)),
+                                              ))
                                           .toList(),
                                       onChanged: (v) {
                                         if (v != null)
@@ -1715,6 +1787,8 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                     child: TextField(
                                       controller: _adicionalMontoCtrl,
                                       keyboardType: TextInputType.number,
+                                      style: const TextStyle(
+                                          color: _txtPrimario, fontSize: 12),
                                       decoration: const InputDecoration(
                                           hintText: "Monto USD"),
                                     ),
@@ -1722,7 +1796,7 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                   IconButton(
                                     onPressed: _agregarAdicional,
                                     icon: const Icon(Icons.add_circle,
-                                        color: _oroApp),
+                                        color: _azulApp),
                                   ),
                                 ],
                               ),
@@ -1733,7 +1807,7 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                       title: Text("${e.value['categoria']}",
                                           style: const TextStyle(
                                               fontSize: 12,
-                                              color: Colors.white)),
+                                              color: _txtPrimario)),
                                       trailing: Row(
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
@@ -1741,11 +1815,10 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                               "\$${_fmt.format(_toDouble(e.value['monto']))}",
                                               style: const TextStyle(
                                                   fontSize: 12,
-                                                  color: Colors.white)),
+                                                  color: _txtPrimario)),
                                           IconButton(
                                             icon: const Icon(Icons.delete,
-                                                size: 16,
-                                                color: Color(0xFFF87171)),
+                                                size: 16, color: _rojoApp),
                                             onPressed: () =>
                                                 _quitarAdicional(e.key),
                                           ),
@@ -1774,12 +1847,14 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                   ),
                                   const Text("Préstamo",
                                       style: TextStyle(
-                                          fontSize: 12, color: Colors.white)),
+                                          fontSize: 12, color: _txtPrimario)),
                                   SizedBox(
                                     width: 100,
                                     child: TextField(
                                       controller: _descuentoDeudaCtrl,
                                       keyboardType: TextInputType.number,
+                                      style: const TextStyle(
+                                          color: _txtPrimario, fontSize: 12),
                                       onChanged: (_) =>
                                           setState(() => _calcularValores()),
                                     ),
@@ -1787,11 +1862,19 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                   DropdownButton<String>(
                                     value: _monedaDescuento,
                                     dropdownColor: _superficieCard,
+                                    style: const TextStyle(
+                                        color: _txtPrimario, fontSize: 12),
                                     items: const [
                                       DropdownMenuItem(
-                                          value: "USD", child: Text("USD")),
+                                          value: "USD",
+                                          child: Text("USD",
+                                              style: TextStyle(
+                                                  color: _txtPrimario))),
                                       DropdownMenuItem(
-                                          value: "Bs", child: Text("Bs")),
+                                          value: "Bs",
+                                          child: Text("Bs",
+                                              style: TextStyle(
+                                                  color: _txtPrimario))),
                                     ],
                                     onChanged: (v) => setState(() {
                                       _monedaDescuento = v ?? "USD";
@@ -1814,12 +1897,14 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                   ),
                                   const Text("Faltas",
                                       style: TextStyle(
-                                          fontSize: 12, color: Colors.white)),
+                                          fontSize: 12, color: _txtPrimario)),
                                   SizedBox(
                                     width: 100,
                                     child: TextField(
                                       controller: _descuentoFaltasCtrl,
                                       keyboardType: TextInputType.number,
+                                      style: const TextStyle(
+                                          color: _txtPrimario, fontSize: 12),
                                       onChanged: (_) =>
                                           setState(() => _calcularValores()),
                                     ),
@@ -1827,11 +1912,19 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                   DropdownButton<String>(
                                     value: _monedaDescuentoFaltas,
                                     dropdownColor: _superficieCard,
+                                    style: const TextStyle(
+                                        color: _txtPrimario, fontSize: 12),
                                     items: const [
                                       DropdownMenuItem(
-                                          value: "USD", child: Text("USD")),
+                                          value: "USD",
+                                          child: Text("USD",
+                                              style: TextStyle(
+                                                  color: _txtPrimario))),
                                       DropdownMenuItem(
-                                          value: "Bs", child: Text("Bs")),
+                                          value: "Bs",
+                                          child: Text("Bs",
+                                              style: TextStyle(
+                                                  color: _txtPrimario))),
                                     ],
                                     onChanged: (v) => setState(() {
                                       _monedaDescuentoFaltas = v ?? "USD";
@@ -1860,12 +1953,19 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                             value: _cuentaFuenteTmp,
                                             isExpanded: true,
                                             dropdownColor: _superficieCard,
+                                            style: const TextStyle(
+                                                color: _txtPrimario,
+                                                fontSize: 11),
+                                            iconEnabledColor: _txtSecundario,
                                             items: _cuentasBancos
                                                 .map((c) => DropdownMenuItem(
-                                                    value: c,
-                                                    child: Text(c,
-                                                        style: const TextStyle(
-                                                            fontSize: 11))))
+                                                      value: c,
+                                                      child: Text(c,
+                                                          style: const TextStyle(
+                                                              color:
+                                                                  _txtPrimario,
+                                                              fontSize: 11)),
+                                                    ))
                                                 .toList(),
                                             onChanged: (v) => setState(
                                                 () => _cuentaFuenteTmp = v!),
@@ -1878,12 +1978,19 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                             value: _metodoFuenteTmp,
                                             isExpanded: true,
                                             dropdownColor: _superficieCard,
+                                            style: const TextStyle(
+                                                color: _txtPrimario,
+                                                fontSize: 11),
+                                            iconEnabledColor: _txtSecundario,
                                             items: _metodosFuente
                                                 .map((m) => DropdownMenuItem(
-                                                    value: m,
-                                                    child: Text(m,
-                                                        style: const TextStyle(
-                                                            fontSize: 11))))
+                                                      value: m,
+                                                      child: Text(m,
+                                                          style: const TextStyle(
+                                                              color:
+                                                                  _txtPrimario,
+                                                              fontSize: 11)),
+                                                    ))
                                                 .toList(),
                                             onChanged: (v) => setState(
                                                 () => _metodoFuenteTmp = v!),
@@ -1898,6 +2005,9 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                           child: TextField(
                                             controller: _montoFuenteTmpCtrl,
                                             keyboardType: TextInputType.number,
+                                            style: const TextStyle(
+                                                color: _txtPrimario,
+                                                fontSize: 12),
                                             decoration: const InputDecoration(
                                                 hintText: "Monto Bs"),
                                           ),
@@ -1905,7 +2015,7 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                         IconButton(
                                           onPressed: _agregarFuente,
                                           icon: const Icon(Icons.add_circle,
-                                              color: _oroApp),
+                                              color: _azulApp),
                                         ),
                                       ],
                                     ),
@@ -1917,19 +2027,19 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                                 "${e.value['cuenta']} · ${e.value['metodo']}",
                                                 style: const TextStyle(
                                                     fontSize: 11,
-                                                    color: Colors.white)),
+                                                    color: _txtPrimario)),
                                             trailing: Row(
                                               mainAxisSize: MainAxisSize.min,
                                               children: [
                                                 Text(
-                                                    "${_fmt.format(e.value['monto'])} Bs",
+                                                    "${_fmt.format(_toDouble(e.value['monto']))} Bs",
                                                     style: const TextStyle(
                                                         fontSize: 11,
-                                                        color: Colors.white)),
+                                                        color: _txtPrimario)),
                                                 IconButton(
                                                   icon: const Icon(Icons.delete,
                                                       size: 16,
-                                                      color: Color(0xFFF87171)),
+                                                      color: _rojoApp),
                                                   onPressed: () =>
                                                       _quitarFuente(e.key),
                                                 ),
@@ -1967,8 +2077,7 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                     : _historialPrestamos.isEmpty
                                         ? const Text("Sin movimientos",
                                             style: TextStyle(
-                                                fontSize: 11,
-                                                color: Colors.white70))
+                                                fontSize: 11, color: _txtSuave))
                                         : Column(
                                             children: _historialPrestamos
                                                 .take(10)
@@ -1985,21 +2094,21 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                                       TextOverflow.ellipsis,
                                                   style: const TextStyle(
                                                       fontSize: 10,
-                                                      color: Colors.white),
+                                                      color: _txtPrimario),
                                                 ),
                                                 subtitle: Text(
                                                     (m['fecha'] ?? '')
                                                         .toString(),
                                                     style: const TextStyle(
                                                         fontSize: 9,
-                                                        color: Colors.white54)),
+                                                        color: _txtSuave)),
                                                 trailing: Text(
                                                   "\$${_fmt.format(_toDouble(m['monto']))}",
                                                   style: const TextStyle(
                                                       fontSize: 11,
                                                       fontWeight:
                                                           FontWeight.bold,
-                                                      color: Colors.white),
+                                                      color: _txtPrimario),
                                                 ),
                                               );
                                             }).toList(),
@@ -2022,6 +2131,8 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                   foregroundColor: Colors.white,
                                   padding:
                                       const EdgeInsets.symmetric(vertical: 14),
+                                  shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(10)),
                                 ),
                                 onPressed:
                                     _procesando ? null : _procesarOperacion,
@@ -2045,6 +2156,10 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                             ),
                             if (esLiquidacion)
                               OutlinedButton.icon(
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: _azulApp,
+                                  side: const BorderSide(color: _azulApp),
+                                ),
                                 onPressed: _procesando
                                     ? null
                                     : _guardarCorteInformativo,
@@ -2052,6 +2167,10 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                 label: const Text("Guardar Corte"),
                               ),
                             OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: _azulApp,
+                                side: const BorderSide(color: _azulApp),
+                              ),
                               onPressed: () => _imprimirComprobante({
                                 'nombre': _nombreTrabajador,
                                 'cedula': _cedulaReal,
