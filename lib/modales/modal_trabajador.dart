@@ -42,6 +42,7 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
 
   final TextEditingController _cedulaCtrl = TextEditingController();
   final FocusNode _cedulaFocusNode = FocusNode();
+
   final TextEditingController _tasaEspecialCtrl = TextEditingController();
   final TextEditingController _montoCtrl = TextEditingController();
   final TextEditingController _descuentoDeudaCtrl =
@@ -60,7 +61,10 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
   final TextEditingController _adicionalMontoCtrl = TextEditingController();
   final TextEditingController _descuentoAdelantosCtrl =
       TextEditingController(text: "0.00");
-
+  final TextEditingController _retenidoPrestacionesCtrl =
+      TextEditingController(text: "0.00");
+  double _remanentePrestacionesUsd = 0.0;
+  bool _aplicarRetencionPrestaciones = false;
   bool _incluirSemanaEnLiquidacion = true;
   DateTime _fechaCorteReferencia = DateTime.now();
 
@@ -201,6 +205,7 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
     _diasSemanaCtrl.dispose();
     _diasUtilAnualCtrl.dispose();
     _adicionalMontoCtrl.dispose();
+    _retenidoPrestacionesCtrl.dispose();
     _descuentoAdelantosCtrl.dispose();
     super.dispose();
   }
@@ -284,6 +289,10 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
     _aplicarDescuentoAdelantos = false;
     _monedaDescuentoAdelantos = "USD";
     _descuentoAdelantosCtrl.text = "0.00";
+    // agrega aquí las 3 nuevas:
+    _remanentePrestacionesUsd = 0.0;
+    _aplicarRetencionPrestaciones = false;
+    _retenidoPrestacionesCtrl.text = "0.00";
   }
 
   void _prepararSiguienteTrabajador() {
@@ -316,6 +325,7 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
       _ayudaFamiliar = 0.0;
       _bonoAlimenticio = 0.0;
       _deudaPendiente = 0.0;
+      _remanentePrestacionesUsd = 0.0;
       _fechaIngresoStr = "";
       _anosTrabajados = 0;
       _mesesTrabajados = 0;
@@ -508,6 +518,12 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
       total += _toDouble(f['monto']);
     }
     return _r2(total);
+  }
+
+  double get _retenidoPrestacionesAplicadoUsd {
+    if (!_aplicarRetencionPrestaciones) return 0.0;
+    final raw = _parseNum(_retenidoPrestacionesCtrl.text);
+    return raw > 0 ? _r2(raw) : 0.0;
   }
 
   double _comisionFuentesBs() {
@@ -794,15 +810,19 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
     final descAdelantos =
         (esLiquidacion || esAnticipoAntiguedad) ? _descAdelantosUsd() : 0.0;
 
+    final descRetencion = _retenidoPrestacionesAplicadoUsd;
+
     _montoNetoDivisas = _r2(
       _mathMax(
         0.0,
         _totalDivisasCalculado -
             _descDeudaUsd() -
             _descFaltasUsd() -
-            descAdelantos,
+            descAdelantos -
+            descRetencion,
       ),
     );
+
     _montoCtrl.text = _r2(_montoNetoDivisas * tasaActual).toStringAsFixed(2);
     _detalleComision = _r2(_comisionFuentesBs() / tasaActual);
   }
@@ -820,6 +840,7 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
     _ayudaFamiliar = _toDouble(res['ayudaFamiliar']);
     _bonoAlimenticio = _toDouble(res['bonoAlimenticio']);
     _deudaPendiente = _r2(_toDouble(res['deudaPendiente']));
+    _remanentePrestacionesUsd = _toDouble(res['remanentePrestacionesUsd']);
     _fechaIngresoStr = (res['fechaIngreso'] ?? '').toString();
     if (_fechaIngresoStr.isEmpty) {
       _fechaIngresoStr = DateTime.now().toString().substring(0, 10);
@@ -1191,6 +1212,8 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
             DateFormat('yyyy-MM-dd').format(_fechaCorteReferencia),
         "descuentoAdelantosAniosAnteriores": descAdelantos,
         "monedaDescuentoAdelantos": _monedaDescuentoAdelantos,
+        "retenidoPrestacionesUsd": _retenidoPrestacionesAplicadoUsd,
+        "remanentePrestacionesUsd": _remanentePrestacionesUsd,
       },
     );
 
