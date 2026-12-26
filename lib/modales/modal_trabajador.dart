@@ -22,7 +22,7 @@ class ModalTrabajador extends StatefulWidget {
   State<ModalTrabajador> createState() => _ModalTrabajadorState();
 }
 
-// Paleta clara moderna (acorde a la app)
+// Paleta clara moderna
 const Color _azulApp = Color(0xFF0D47A1);
 const Color _oroApp = Color(0xFFB45309);
 const Color _oroHeader = Color(0xFFFBBF24);
@@ -58,15 +58,14 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
   final TextEditingController _diasUtilAnualCtrl =
       TextEditingController(text: "30");
   final TextEditingController _adicionalMontoCtrl = TextEditingController();
+  final TextEditingController _descuentoAdelantosCtrl =
+      TextEditingController(text: "0.00");
 
-  // NUEVO: control de semana en liquidación/anticipo y descuento adelantos
   bool _incluirSemanaEnLiquidacion = true;
   DateTime _fechaCorteReferencia = DateTime.now();
 
   bool _aplicarDescuentoAdelantos = false;
   String _monedaDescuentoAdelantos = "USD";
-  final TextEditingController _descuentoAdelantosCtrl =
-      TextEditingController(text: "0.00");
 
   bool _aplicarDescuentoFaltas = false;
   String _monedaDescuentoFaltas = "USD";
@@ -249,9 +248,13 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
   bool get _esAnticipoAntiguedad =>
       _tipoOperacion == "Anticipo / Corte de Antigüedad (LOTTT)";
 
+  bool get _esPagoNomina => _tipoOperacion == "Abono / Pago de Nómina";
+
+  bool get _esConBeneficios => !_esPagoNomina;
+
   String _generarIdempKey() {
     final ced = _soloDigitos(_cedulaReal);
-    if (_tipoOperacion == "Abono / Pago de Nómina") {
+    if (_esPagoNomina) {
       return "NOM-$_periodoSemana-$ced";
     }
     if (_tipoOperacion == "Liquidación / Finiquito") {
@@ -276,7 +279,6 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
     _descuentoFaltasCtrl.text = "0.00";
     _diasSemanaCtrl.text = "7";
     _idempKeyPendiente = null;
-    // NUEVO:
     _incluirSemanaEnLiquidacion = true;
     _fechaCorteReferencia = DateTime.now();
     _aplicarDescuentoAdelantos = false;
@@ -483,7 +485,6 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
     return _r2(raw);
   }
 
-  // NUEVO: descuento de adelantos de años anteriores
   double _descAdelantosUsd() {
     if (!_aplicarDescuentoAdelantos) return 0.0;
     final raw = _parseNum(_descuentoAdelantosCtrl.text);
@@ -679,11 +680,11 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
 
     final esLiquidacion = _tipoOperacion == "Liquidación / Finiquito";
     final esAnticipoAntiguedad = _esAnticipoAntiguedad;
-    final esOperacionConBeneficios = _tipoOperacion != "Abono / Pago de Nómina";
+    final esOperacionConBeneficios = _esConBeneficios;
 
     final hoy = esLiquidacion
         ? _fechaEgresoSeleccionada
-        : (esAnticipoAntiguedad ? _fechaCorteReferencia : DateTime.now());
+        : (esOperacionConBeneficios ? _fechaCorteReferencia : DateTime.now());
 
     final d1 = math.min(ingreso.day, 30);
     final d2 = math.min(hoy.day, 30);
@@ -756,10 +757,9 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
     _diasUtilidades = 0.0;
     _totalDiasBeneficios = 0.0;
 
-    // Toggle de semana: aplica a Nómina siempre; en Liquidación/Anticipo solo si está activo
-    final sumarSemana = _tipoOperacion == "Abono / Pago de Nómina" ||
-        ((esLiquidacion || esAnticipoAntiguedad) &&
-            _incluirSemanaEnLiquidacion);
+    // Toggle de semana: aplica a Nómina siempre; en Adelanto/Anticipo/Liquidación solo si está activo
+    final sumarSemana = _esPagoNomina ||
+        (esOperacionConBeneficios && _incluirSemanaEnLiquidacion);
 
     if (sumarSemana) {
       _detalleSemana = _sueldoBase * factorSem;
@@ -959,7 +959,6 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
     }
   }
 
-  // NUEVO: selector de fecha reutilizable (egreso o corte/anticipo)
   Future<void> _seleccionarFechaOperacion({required bool esEgreso}) async {
     final inicial = esEgreso ? _fechaEgresoSeleccionada : _fechaCorteReferencia;
     final picked = await showDatePicker(
@@ -1130,7 +1129,7 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
 
   Future<void> _procesarOperacion() async {
     if (!_encontrado) return;
-    if (_yaPagadoEnPeriodo && _tipoOperacion == "Abono / Pago de Nómina") {
+    if (_yaPagadoEnPeriodo && _esPagoNomina) {
       return;
     }
 
@@ -1187,7 +1186,6 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
         "origenFondos": _origenFondos,
         "fechaEgreso": fechaEgreso,
         "antiguedad": antiguedadStr,
-        // NUEVO:
         "incluirSemanaEnLiquidacion": _incluirSemanaEnLiquidacion,
         "fechaCorteReferencia":
             DateFormat('yyyy-MM-dd').format(_fechaCorteReferencia),
@@ -1203,7 +1201,7 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
       if (_modoColaActivo &&
           _indiceCola >= 0 &&
           _indiceCola < _colaNomina.length &&
-          _tipoOperacion == "Abono / Pago de Nómina") {
+          _esPagoNomina) {
         setState(() {
           _colaNomina[_indiceCola]['yaPagado'] = true;
           _colaNomina[_indiceCola]['fechaPago'] =
@@ -1296,6 +1294,7 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
     final restanteBs = _r2(netoBs - asignadoBs);
     final esLiquidacion = _tipoOperacion == "Liquidación / Finiquito";
     final esAnticipoAntiguedad = _esAnticipoAntiguedad;
+    final mostrarControlCorte = _esConBeneficios;
     final descAdelantos =
         (esLiquidacion || esAnticipoAntiguedad) ? _descAdelantosUsd() : 0.0;
 
@@ -1760,8 +1759,8 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                   ),
                                 ],
                               ),
-                              // NUEVO: toggle semana + selector fecha (corte/egreso)
-                              if (esLiquidacion || esAnticipoAntiguedad) ...[
+                              // Toggle semana + fecha para Adelanto/Anticipo/Liquidación
+                              if (mostrarControlCorte) ...[
                                 const SizedBox(height: 8),
                                 Wrap(
                                   spacing: 12,
@@ -2046,7 +2045,6 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                   ),
                                 ],
                               ),
-                              // NUEVO: descuento adelantos años anteriores
                               if (esLiquidacion || esAnticipoAntiguedad)
                                 Wrap(
                                   spacing: 8,
