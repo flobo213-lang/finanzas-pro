@@ -1880,8 +1880,55 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                     _filaValor(
                                         "Desc. adelantos ant.", descAdelantos,
                                         colorValor: _rojoApp),
+                                    _filaValor("Retenido a cuenta de Prest.",
+                                        _retenidoPrestacionesAplicadoUsd,
+                                        colorValor: _rojoApp),
                                     _filaValor("NETO USD", _montoNetoDivisas,
                                         destacar: true, colorValor: _azulApp),
+                                    if (esLiquidacion || esAnticipoAntiguedad)
+                                      Wrap(
+                                        spacing: 8,
+                                        runSpacing: 6,
+                                        crossAxisAlignment:
+                                            WrapCrossAlignment.center,
+                                        children: [
+                                          Checkbox(
+                                            value:
+                                                _aplicarRetencionPrestaciones,
+                                            onChanged: (v) => setState(() {
+                                              _aplicarRetencionPrestaciones =
+                                                  v ?? false;
+                                              _calcularValores();
+                                            }),
+                                          ),
+                                          const Text(
+                                              "Retener a cuenta de Prestaciones",
+                                              style: TextStyle(
+                                                  fontSize: 12,
+                                                  color: _txtPrimario)),
+                                          SizedBox(
+                                            width: 100,
+                                            child: TextField(
+                                              controller:
+                                                  _retenidoPrestacionesCtrl,
+                                              keyboardType:
+                                                  TextInputType.number,
+                                              style: const TextStyle(
+                                                  color: _txtPrimario,
+                                                  fontSize: 12),
+                                              onChanged: (_) => setState(
+                                                  () => _calcularValores()),
+                                            ),
+                                          ),
+                                          if (_remanentePrestacionesUsd > 0.01)
+                                            Text(
+                                              "Remanente previo: \$${_remanentePrestacionesUsd.toStringAsFixed(2)}",
+                                              style: const TextStyle(
+                                                  fontSize: 10,
+                                                  color: _txtSuave),
+                                            ),
+                                        ],
+                                      ),
                                   ],
                                 ),
                               ),
