@@ -843,7 +843,14 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
     _remanentePrestacionesUsd = _toDouble(res['remanentePrestacionesUsd']);
     _fechaIngresoStr = (res['fechaIngreso'] ?? '').toString();
     if (_fechaIngresoStr.isEmpty) {
-      _fechaIngresoStr = DateTime.now().toString().substring(0, 10);
+      _snack("Falta fecha de ingreso del trabajador.", error: true);
+      return;
+    }
+    if (_tipoOperacion == "Liquidación / Finiquito" &&
+        _fechaEgresoSeleccionada.isBefore(_parseFechaFlex(_fechaIngresoStr)!)) {
+      _snack("La fecha de egreso no puede ser anterior al ingreso.",
+          error: true);
+      return;
     }
 
     final estadoStr = (res['estado'] ?? '').toString().toUpperCase();
@@ -1205,7 +1212,18 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
         "tasaUSD": tasaUsada,
         "fuenteTasa": _fuenteTasa,
         "origenFondos": _origenFondos,
-        "fechaEgreso": fechaEgreso,
+        "fechaEgreso": esLiquidacion
+            ? DateFormat('yyyy-MM-dd').format(_fechaEgresoSeleccionada)
+            : (_esAnticipoAntiguedad
+                ? DateFormat('yyyy-MM-dd').format(_fechaCorteReferencia)
+                : ""),
+        "fechaOperacion": DateFormat('yyyy-MM-dd').format(
+          esLiquidacion
+              ? _fechaEgresoSeleccionada
+              : (_esAnticipoAntiguedad
+                  ? _fechaCorteReferencia
+                  : DateTime.now()),
+        ),
         "antiguedad": antiguedadStr,
         "incluirSemanaEnLiquidacion": _incluirSemanaEnLiquidacion,
         "fechaCorteReferencia":
