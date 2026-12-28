@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -1144,10 +1145,16 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
   }
 
   Future<void> _imprimirComprobanteDesdeRecibo(Map<String, dynamic> r) async {
-    final detalle = r['detalle'] is Map
-        ? Map<String, dynamic>.from(r['detalle'] as Map)
-        : <String, dynamic>{};
-
+    Map<String, dynamic> detalle = <String, dynamic>{};
+    final dynamic dRaw = r['detalle'];
+    if (dRaw is Map) {
+      detalle = Map<String, dynamic>.from(dRaw);
+    } else if (dRaw is String && dRaw.trim().isNotEmpty) {
+      try {
+        final parsed = jsonDecode(dRaw);
+        if (parsed is Map) detalle = Map<String, dynamic>.from(parsed);
+      } catch (_) {}
+    }
     String money(dynamic v) => "\$${_fmt.format(_toDouble(v))}";
     String moneyBs(dynamic v) => "Bs ${_fmt.format(_toDouble(v))}";
 
@@ -1232,9 +1239,9 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
             // Datos del trabajador
             section("DATOS DEL TRABAJADOR"),
             row("Nombre y apellido",
-                "${r['nombre'] ?? detalle['nombre'] ?? '-'}",
+                "${detalle['nombre'] ?? r['nombre'] ?? '-'}",
                 bold: true),
-            row("Cédula", "V-${r['cedula'] ?? detalle['cedula'] ?? '-'}"),
+            row("Cédula", "V-${detalle['cedula'] ?? r['cedula'] ?? '-'}"),
             row("Antigüedad",
                 "${detalle['antiguedad'] is Map ? '${detalle['antiguedad']['anios']} a, ${detalle['antiguedad']['meses']} m, ${detalle['antiguedad']['dias']} d' : (detalle['antiguedad'] ?? '-')}"),
             row("F. Ingreso", "${detalle['fechaIngreso'] ?? '-'}"),
