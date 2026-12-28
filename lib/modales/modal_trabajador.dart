@@ -1148,7 +1148,46 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
         ? Map<String, dynamic>.from(r['detalle'] as Map)
         : <String, dynamic>{};
 
+    String money(dynamic v) => "\$${_fmt.format(_toDouble(v))}";
+    String moneyBs(dynamic v) => "Bs ${_fmt.format(_toDouble(v))}";
+
     final doc = pw.Document();
+
+    pw.Widget row(String label, String value,
+        {bool bold = false, pw.TextAlign align = pw.TextAlign.right}) {
+      return pw.Padding(
+        padding: const pw.EdgeInsets.symmetric(vertical: 2),
+        child: pw.Row(
+          mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+          children: [
+            pw.Expanded(
+              child: pw.Text(label,
+                  style: pw.TextStyle(
+                    fontSize: 9.5,
+                    fontWeight:
+                        bold ? pw.FontWeight.bold : pw.FontWeight.normal,
+                  )),
+            ),
+            pw.Text(value,
+                textAlign: align,
+                style: pw.TextStyle(
+                  fontSize: 9.5,
+                  fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal,
+                )),
+          ],
+        ),
+      );
+    }
+
+    pw.Widget section(String t) => pw.Padding(
+          padding: const pw.EdgeInsets.only(top: 10, bottom: 4),
+          child: pw.Text(t,
+              style: pw.TextStyle(
+                  fontWeight: pw.FontWeight.bold,
+                  fontSize: 10,
+                  color: PdfColors.blueGrey800)),
+        );
+
     doc.addPage(
       pw.Page(
         pageFormat: PdfPageFormat.a4,
@@ -1156,17 +1195,19 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
         build: (_) => pw.Column(
           crossAxisAlignment: pw.CrossAxisAlignment.start,
           children: [
+            // Encabezado
             pw.Row(
               mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
               children: [
                 pw.Column(
                   crossAxisAlignment: pw.CrossAxisAlignment.start,
                   children: [
-                    pw.Text("DIBENSUR, F.P.",
+                    pw.Text("CONTROL Y GESTIÓN",
                         style: pw.TextStyle(
-                            fontWeight: pw.FontWeight.bold, fontSize: 14)),
-                    pw.Text("RIF: V-136502065",
-                        style: pw.TextStyle(fontSize: 9)),
+                            fontWeight: pw.FontWeight.bold, fontSize: 16)),
+                    pw.Text("Comprobante de Pago de Nómina",
+                        style: const pw.TextStyle(fontSize: 10)),
                   ],
                 ),
                 pw.Column(
@@ -1175,81 +1216,133 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                     pw.Text("RECIBO DE PAGO",
                         style: pw.TextStyle(
                             fontWeight: pw.FontWeight.bold, fontSize: 11)),
-                    pw.Text("Folio: ${r['idTx']}",
-                        style: pw.TextStyle(fontSize: 9)),
-                    pw.Text("Fecha: ${r['fecha']}",
-                        style: pw.TextStyle(fontSize: 9)),
+                    pw.Text("Folio: ${r['idTx'] ?? '-'}",
+                        style: const pw.TextStyle(fontSize: 9)),
+                    pw.Text("Fecha pago: ${r['fecha'] ?? '-'}",
+                        style: const pw.TextStyle(fontSize: 9)),
+                    pw.Text(
+                        "Tipo: ${r['tipoLabel'] ?? r['tipo'] ?? r['tipoHoja'] ?? '-'}",
+                        style: const pw.TextStyle(fontSize: 9)),
                   ],
                 ),
               ],
             ),
+            pw.Divider(thickness: 1),
+
+            // Datos del trabajador
+            section("DATOS DEL TRABAJADOR"),
+            row("Nombre y apellido",
+                "${r['nombre'] ?? detalle['nombre'] ?? '-'}",
+                bold: true),
+            row("Cédula", "V-${r['cedula'] ?? detalle['cedula'] ?? '-'}"),
+            row("Antigüedad",
+                "${detalle['antiguedad'] is Map ? '${detalle['antiguedad']['anios']} a, ${detalle['antiguedad']['meses']} m, ${detalle['antiguedad']['dias']} d' : (detalle['antiguedad'] ?? '-')}"),
+            row("F. Ingreso", "${detalle['fechaIngreso'] ?? '-'}"),
+            if ((detalle['fechaEgreso'] ?? '').toString().isNotEmpty)
+              row("F. Egreso", "${detalle['fechaEgreso']}"),
+            row("Tasa aplicada", moneyBs(detalle['tasa'] ?? 0)),
+
             pw.Divider(),
-            pw.Text("Trabajador: ${r['nombre']}",
-                style:
-                    pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 11)),
-            pw.Text("Cédula: V-${r['cedula']}",
-                style: pw.TextStyle(fontSize: 10)),
-            pw.Text("Tipo: ${r['tipoLabel'] ?? r['tipo'] ?? r['tipoHoja']}",
-                style: pw.TextStyle(fontSize: 10)),
+
+            // Asignaciones
+            section("ASIGNACIONES"),
+            row("Semana / Sueldo", money(detalle['detSemana'])),
+            row("Ayuda familiar", money(detalle['detAyudaFamiliar'])),
+            row("Bono alimenticio", money(detalle['detBonoAlimenticio'])),
+            row("Prestaciones sociales",
+                "${money(detalle['detPrestaciones'])}  (${detalle['detPrestacionesDias'] ?? '-'} d)"),
+            row("Vacaciones + Bono vacacional",
+                "${money(detalle['detVacaciones'])}  (${detalle['detVacacionesDias'] ?? '-'} d)"),
+            row("Utilidades",
+                "${money(detalle['detUtilidades'])}  (${detalle['detUtilidadesDias'] ?? '-'} d)"),
+
+            if (detalle['adicionales'] is List &&
+                (detalle['adicionales'] as List).isNotEmpty) ...[
+              section("PAGOS ADICIONALES"),
+              for (final a in detalle['adicionales'] as List)
+                if (a is Map)
+                  row("${a['categoria'] ?? 'Adicional'}", money(a['monto'])),
+            ],
+
             pw.Divider(),
-            if (detalle['detSemana'] != null)
-              _pdfRow("Semana / Nómina",
-                  "\$${_fmt.format(_toDouble(detalle['detSemana']))}", false),
-            if (detalle['detAyudaFamiliar'] != null)
-              _pdfRow(
-                  "Ayuda familiar",
-                  "\$${_fmt.format(_toDouble(detalle['detAyudaFamiliar']))}",
-                  false),
-            if (detalle['detBonoAlimenticio'] != null)
-              _pdfRow(
-                  "Bono alimenticio",
-                  "\$${_fmt.format(_toDouble(detalle['detBonoAlimenticio']))}",
-                  false),
-            if (detalle['detPrestaciones'] != null)
-              _pdfRow(
-                  "Prestaciones",
-                  "\$${_fmt.format(_toDouble(detalle['detPrestaciones']))}",
-                  false),
-            if (detalle['detVacaciones'] != null)
-              _pdfRow(
-                  "Vacaciones",
-                  "\$${_fmt.format(_toDouble(detalle['detVacaciones']))}",
-                  false),
-            if (detalle['detUtilidades'] != null)
-              _pdfRow(
-                  "Utilidades",
-                  "\$${_fmt.format(_toDouble(detalle['detUtilidades']))}",
-                  false),
-            pw.Divider(),
-            _pdfRow("Bruto USD",
-                "\$${_fmt.format(_toDouble(r['totalBrutoUsd']))}", false),
-            _pdfRow("Descuento deuda",
-                "-\$${_fmt.format(_toDouble(r['deudaDescontadaUsd']))}", false),
+
+            // Deducciones
+            section("DEDUCCIONES"),
+            row("Descuento préstamo", "-${money(detalle['descuentoDeuda'])}"),
+            row("Descuento faltas", "-${money(detalle['descuentoFaltas'])}"),
+            if (_toDouble(detalle['descuentoAdelantosAniosAnteriores']) > 0.01)
+              row("Descuento adelantos ant.",
+                  "-${money(detalle['descuentoAdelantosAniosAnteriores'])}"),
             if (_toDouble(detalle['retenidoPrestacionesUsd']) > 0.01)
-              _pdfRow(
-                  "Retenido a cuenta de Prest.",
-                  "-\$${_fmt.format(_toDouble(detalle['retenidoPrestacionesUsd']))}",
-                  false),
-            _pdfRow("NETO USD",
-                "\$${_fmt.format(_toDouble(r['totalNetoUsd']))}", false,
+              row("Retenido a cuenta de Prestaciones",
+                  "-${money(detalle['retenidoPrestacionesUsd'])}"),
+
+            pw.Divider(),
+
+            // Totales
+            section("RESUMEN DE PAGO"),
+            row("Total Bruto USD",
+                money(detalle['montoBrutoUSD'] ?? r['totalBrutoUsd']),
                 bold: true),
-            _pdfRow("NETO Bs", "Bs ${_fmt.format(_toDouble(r['totalNetoBs']))}",
-                false,
+            row("NETO USD", money(detalle['montoUSD'] ?? r['totalNetoUsd']),
                 bold: true),
-            pw.SizedBox(height: 30),
+            row("NETO BS", moneyBs(detalle['montoBs'] ?? r['totalNetoBs']),
+                bold: true),
+
+            pw.Divider(),
+
+            // Deuda
+            section("ESTADO DE DEUDA DEL TRABAJADOR"),
+            row("Deuda anterior", money(detalle['deudaAnterior'])),
+            row("Descontado en este pago",
+                "-${money(detalle['descuentoDeuda'])}"),
+            row("Nuevo saldo de deuda", money(detalle['nuevoSaldoDeuda']),
+                bold: true),
+
+            pw.Divider(),
+
+            // Fuentes de pago
+            if ((detalle['cuenta'] ?? '').toString().isNotEmpty) ...[
+              section("FORMA DE PAGO"),
+              pw.Text("${detalle['cuenta']}",
+                  style: const pw.TextStyle(fontSize: 9.5)),
+              pw.SizedBox(height: 6),
+            ],
+
+            // Texto legal
+            section("DECLARACIÓN"),
+            pw.Text(
+              (detalle['textoLegal'] ??
+                      "HE RECIBIDO A MI ENTERA SATISFACCIÓN EL PAGO CORRESPONDIENTE.")
+                  .toString(),
+              style: const pw.TextStyle(fontSize: 9),
+            ),
+            if (detalle['notaLegalBono'] != null) ...[
+              pw.SizedBox(height: 4),
+              pw.Text("${detalle['notaLegalBono']}",
+                  style: const pw.TextStyle(fontSize: 8)),
+            ],
+
+            pw.SizedBox(height: 40),
+
+            // Firmas
             pw.Row(
               mainAxisAlignment: pw.MainAxisAlignment.spaceAround,
               children: [
                 pw.Column(children: [
                   pw.Container(width: 180, height: 0.7, color: PdfColors.black),
                   pw.SizedBox(height: 4),
-                  pw.Text("Entregado por", style: pw.TextStyle(fontSize: 9)),
+                  pw.Text("Entregado por CONTROL Y GESTIÓN",
+                      style: const pw.TextStyle(fontSize: 9)),
                 ]),
                 pw.Column(children: [
                   pw.Container(width: 180, height: 0.7, color: PdfColors.black),
                   pw.SizedBox(height: 4),
-                  pw.Text("Recibido conforme",
-                      style: pw.TextStyle(fontSize: 9)),
+                  pw.Text(
+                      "Recibido conforme: ${r['nombre'] ?? detalle['nombre'] ?? ''}",
+                      style: const pw.TextStyle(fontSize: 9)),
+                  pw.Text("C.I. V-${r['cedula'] ?? detalle['cedula'] ?? ''}",
+                      style: const pw.TextStyle(fontSize: 8)),
                 ]),
               ],
             ),
