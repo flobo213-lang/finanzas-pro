@@ -42,7 +42,6 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
 
   final TextEditingController _cedulaCtrl = TextEditingController();
   final FocusNode _cedulaFocusNode = FocusNode();
-
   final TextEditingController _tasaEspecialCtrl = TextEditingController();
   final TextEditingController _montoCtrl = TextEditingController();
   final TextEditingController _descuentoDeudaCtrl =
@@ -63,13 +62,15 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
       TextEditingController(text: "0.00");
   final TextEditingController _retenidoPrestacionesCtrl =
       TextEditingController(text: "0.00");
-  double _remanentePrestacionesUsd = 0.0;
-  bool _aplicarRetencionPrestaciones = false;
+
   bool _incluirSemanaEnLiquidacion = true;
   DateTime _fechaCorteReferencia = DateTime.now();
 
   bool _aplicarDescuentoAdelantos = false;
   String _monedaDescuentoAdelantos = "USD";
+
+  bool _aplicarRetencionPrestaciones = false;
+  double _remanentePrestacionesUsd = 0.0;
 
   bool _aplicarDescuentoFaltas = false;
   String _monedaDescuentoFaltas = "USD";
@@ -205,8 +206,8 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
     _diasSemanaCtrl.dispose();
     _diasUtilAnualCtrl.dispose();
     _adicionalMontoCtrl.dispose();
-    _retenidoPrestacionesCtrl.dispose();
     _descuentoAdelantosCtrl.dispose();
+    _retenidoPrestacionesCtrl.dispose();
     super.dispose();
   }
 
@@ -289,7 +290,6 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
     _aplicarDescuentoAdelantos = false;
     _monedaDescuentoAdelantos = "USD";
     _descuentoAdelantosCtrl.text = "0.00";
-    // agrega aquí las 3 nuevas:
     _remanentePrestacionesUsd = 0.0;
     _aplicarRetencionPrestaciones = false;
     _retenidoPrestacionesCtrl.text = "0.00";
@@ -325,7 +325,6 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
       _ayudaFamiliar = 0.0;
       _bonoAlimenticio = 0.0;
       _deudaPendiente = 0.0;
-      _remanentePrestacionesUsd = 0.0;
       _fechaIngresoStr = "";
       _anosTrabajados = 0;
       _mesesTrabajados = 0;
@@ -512,18 +511,18 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
     return 0.0;
   }
 
+  double get _retenidoPrestacionesAplicadoUsd {
+    if (!_aplicarRetencionPrestaciones) return 0.0;
+    final raw = _parseNum(_retenidoPrestacionesCtrl.text);
+    return raw > 0 ? _r2(raw) : 0.0;
+  }
+
   double _totalFuentesBs() {
     double total = 0;
     for (final f in _fuentesPago) {
       total += _toDouble(f['monto']);
     }
     return _r2(total);
-  }
-
-  double get _retenidoPrestacionesAplicadoUsd {
-    if (!_aplicarRetencionPrestaciones) return 0.0;
-    final raw = _parseNum(_retenidoPrestacionesCtrl.text);
-    return raw > 0 ? _r2(raw) : 0.0;
   }
 
   double _comisionFuentesBs() {
@@ -649,10 +648,22 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                         subtitle: Text(
                             "${r['tipo'] ?? r['tipoHoja']} · ${r['fecha']}",
                             style: const TextStyle(fontSize: 10)),
-                        trailing: Text(
-                            "\$${_fmt.format(_toDouble(r['totalNetoUsd']))}",
-                            style: const TextStyle(
-                                fontSize: 12, fontWeight: FontWeight.bold)),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                                "\$${_fmt.format(_toDouble(r['totalNetoUsd']))}",
+                                style: const TextStyle(
+                                    fontSize: 12, fontWeight: FontWeight.bold)),
+                            IconButton(
+                              tooltip: "Imprimir recibo",
+                              icon: const Icon(Icons.print,
+                                  size: 18, color: _azulApp),
+                              onPressed: () =>
+                                  _imprimirComprobanteDesdeRecibo(r),
+                            ),
+                          ],
+                        ),
                       );
                     },
                   ),
@@ -773,7 +784,6 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
     _diasUtilidades = 0.0;
     _totalDiasBeneficios = 0.0;
 
-    // Toggle de semana: aplica a Nómina siempre; en Adelanto/Anticipo/Liquidación solo si está activo
     final sumarSemana = _esPagoNomina ||
         (esOperacionConBeneficios && _incluirSemanaEnLiquidacion);
 
@@ -809,7 +819,6 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
 
     final descAdelantos =
         (esLiquidacion || esAnticipoAntiguedad) ? _descAdelantosUsd() : 0.0;
-
     final descRetencion = _retenidoPrestacionesAplicadoUsd;
 
     _montoNetoDivisas = _r2(
@@ -822,7 +831,6 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
             descRetencion,
       ),
     );
-
     _montoCtrl.text = _r2(_montoNetoDivisas * tasaActual).toStringAsFixed(2);
     _detalleComision = _r2(_comisionFuentesBs() / tasaActual);
   }
@@ -842,6 +850,10 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
     _deudaPendiente = _r2(_toDouble(res['deudaPendiente']));
     _remanentePrestacionesUsd = _toDouble(res['remanentePrestacionesUsd']);
     _fechaIngresoStr = (res['fechaIngreso'] ?? '').toString();
+    if (_fechaIngresoStr.isEmpty) {
+      _fechaIngresoStr = DateTime.now().toString().substring(0, 10);
+    }
+
     if (_fechaIngresoStr.isEmpty) {
       _snack("Falta fecha de ingreso del trabajador.", error: true);
       return;
@@ -1131,28 +1143,144 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
     }
   }
 
-  Future<void> _imprimirComprobante(
-      Map<String, dynamic> datos, bool esTicket) async {
+  Future<void> _imprimirComprobanteDesdeRecibo(Map<String, dynamic> r) async {
+    final detalle = r['detalle'] is Map
+        ? Map<String, dynamic>.from(r['detalle'] as Map)
+        : <String, dynamic>{};
+
     final doc = pw.Document();
-    final pageFormat = esTicket ? PdfPageFormat.roll80 : PdfPageFormat.a4;
     doc.addPage(
       pw.Page(
-        pageFormat: pageFormat,
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.all(28),
         build: (_) => pw.Column(
           crossAxisAlignment: pw.CrossAxisAlignment.start,
           children: [
-            pw.Text("COMPROBANTE DE PAGO",
-                style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
-            pw.Text("Trabajador: ${datos['nombre']} (V-${datos['cedula']})"),
-            pw.Text("Operación: ${datos['tipo']}"),
-            pw.Text(
-                "Neto USD: \$ ${_fmt.format(_toDouble(datos['montoUSD']))}"),
-            pw.Text("Total Bs: ${_fmt.format(_toDouble(datos['montoBs']))} Bs"),
+            pw.Row(
+              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+              children: [
+                pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                  children: [
+                    pw.Text("DIBENSUR, F.P.",
+                        style: pw.TextStyle(
+                            fontWeight: pw.FontWeight.bold, fontSize: 14)),
+                    pw.Text("RIF: V-136502065",
+                        style: pw.TextStyle(fontSize: 9)),
+                  ],
+                ),
+                pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.end,
+                  children: [
+                    pw.Text("RECIBO DE PAGO",
+                        style: pw.TextStyle(
+                            fontWeight: pw.FontWeight.bold, fontSize: 11)),
+                    pw.Text("Folio: ${r['idTx']}",
+                        style: pw.TextStyle(fontSize: 9)),
+                    pw.Text("Fecha: ${r['fecha']}",
+                        style: pw.TextStyle(fontSize: 9)),
+                  ],
+                ),
+              ],
+            ),
+            pw.Divider(),
+            pw.Text("Trabajador: ${r['nombre']}",
+                style:
+                    pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 11)),
+            pw.Text("Cédula: V-${r['cedula']}",
+                style: pw.TextStyle(fontSize: 10)),
+            pw.Text("Tipo: ${r['tipoLabel'] ?? r['tipo'] ?? r['tipoHoja']}",
+                style: pw.TextStyle(fontSize: 10)),
+            pw.Divider(),
+            if (detalle['detSemana'] != null)
+              _pdfRow("Semana / Nómina",
+                  "\$${_fmt.format(_toDouble(detalle['detSemana']))}", false),
+            if (detalle['detAyudaFamiliar'] != null)
+              _pdfRow(
+                  "Ayuda familiar",
+                  "\$${_fmt.format(_toDouble(detalle['detAyudaFamiliar']))}",
+                  false),
+            if (detalle['detBonoAlimenticio'] != null)
+              _pdfRow(
+                  "Bono alimenticio",
+                  "\$${_fmt.format(_toDouble(detalle['detBonoAlimenticio']))}",
+                  false),
+            if (detalle['detPrestaciones'] != null)
+              _pdfRow(
+                  "Prestaciones",
+                  "\$${_fmt.format(_toDouble(detalle['detPrestaciones']))}",
+                  false),
+            if (detalle['detVacaciones'] != null)
+              _pdfRow(
+                  "Vacaciones",
+                  "\$${_fmt.format(_toDouble(detalle['detVacaciones']))}",
+                  false),
+            if (detalle['detUtilidades'] != null)
+              _pdfRow(
+                  "Utilidades",
+                  "\$${_fmt.format(_toDouble(detalle['detUtilidades']))}",
+                  false),
+            pw.Divider(),
+            _pdfRow("Bruto USD",
+                "\$${_fmt.format(_toDouble(r['totalBrutoUsd']))}", false),
+            _pdfRow("Descuento deuda",
+                "-\$${_fmt.format(_toDouble(r['deudaDescontadaUsd']))}", false),
+            if (_toDouble(detalle['retenidoPrestacionesUsd']) > 0.01)
+              _pdfRow(
+                  "Retenido a cuenta de Prest.",
+                  "-\$${_fmt.format(_toDouble(detalle['retenidoPrestacionesUsd']))}",
+                  false),
+            _pdfRow("NETO USD",
+                "\$${_fmt.format(_toDouble(r['totalNetoUsd']))}", false,
+                bold: true),
+            _pdfRow("NETO Bs", "Bs ${_fmt.format(_toDouble(r['totalNetoBs']))}",
+                false,
+                bold: true),
+            pw.SizedBox(height: 30),
+            pw.Row(
+              mainAxisAlignment: pw.MainAxisAlignment.spaceAround,
+              children: [
+                pw.Column(children: [
+                  pw.Container(width: 180, height: 0.7, color: PdfColors.black),
+                  pw.SizedBox(height: 4),
+                  pw.Text("Entregado por", style: pw.TextStyle(fontSize: 9)),
+                ]),
+                pw.Column(children: [
+                  pw.Container(width: 180, height: 0.7, color: PdfColors.black),
+                  pw.SizedBox(height: 4),
+                  pw.Text("Recibido conforme",
+                      style: pw.TextStyle(fontSize: 9)),
+                ]),
+              ],
+            ),
           ],
         ),
       ),
     );
     await Printing.layoutPdf(onLayout: (format) async => doc.save());
+  }
+
+  pw.Widget _pdfRow(String label, String value, bool compact,
+      {bool bold = false}) {
+    final s = compact ? 8.0 : 10.0;
+    return pw.Padding(
+      padding: const pw.EdgeInsets.symmetric(vertical: 1.2),
+      child: pw.Row(
+        mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+        children: [
+          pw.Text(label,
+              style: pw.TextStyle(
+                  fontSize: s,
+                  fontWeight:
+                      bold ? pw.FontWeight.bold : pw.FontWeight.normal)),
+          pw.Text(value,
+              style: pw.TextStyle(
+                  fontSize: s,
+                  fontWeight:
+                      bold ? pw.FontWeight.bold : pw.FontWeight.normal)),
+        ],
+      ),
+    );
   }
 
   Future<void> _procesarOperacion() async {
@@ -1239,10 +1367,13 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
     setState(() => _procesando = false);
 
     if (res['status'] == "SUCCESS" || res['exito'] == true) {
+      final pagoIncluyeSemana =
+          _esPagoNomina || (_esConBeneficios && _incluirSemanaEnLiquidacion);
+
       if (_modoColaActivo &&
           _indiceCola >= 0 &&
           _indiceCola < _colaNomina.length &&
-          _esPagoNomina) {
+          pagoIncluyeSemana) {
         setState(() {
           _colaNomina[_indiceCola]['yaPagado'] = true;
           _colaNomina[_indiceCola]['fechaPago'] =
@@ -1800,7 +1931,6 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                   ),
                                 ],
                               ),
-                              // Toggle semana + fecha para Adelanto/Anticipo/Liquidación
                               if (mostrarControlCorte) ...[
                                 const SizedBox(height: 8),
                                 Wrap(
@@ -1903,50 +2033,6 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                         colorValor: _rojoApp),
                                     _filaValor("NETO USD", _montoNetoDivisas,
                                         destacar: true, colorValor: _azulApp),
-                                    if (esLiquidacion || esAnticipoAntiguedad)
-                                      Wrap(
-                                        spacing: 8,
-                                        runSpacing: 6,
-                                        crossAxisAlignment:
-                                            WrapCrossAlignment.center,
-                                        children: [
-                                          Checkbox(
-                                            value:
-                                                _aplicarRetencionPrestaciones,
-                                            onChanged: (v) => setState(() {
-                                              _aplicarRetencionPrestaciones =
-                                                  v ?? false;
-                                              _calcularValores();
-                                            }),
-                                          ),
-                                          const Text(
-                                              "Retener a cuenta de Prestaciones",
-                                              style: TextStyle(
-                                                  fontSize: 12,
-                                                  color: _txtPrimario)),
-                                          SizedBox(
-                                            width: 100,
-                                            child: TextField(
-                                              controller:
-                                                  _retenidoPrestacionesCtrl,
-                                              keyboardType:
-                                                  TextInputType.number,
-                                              style: const TextStyle(
-                                                  color: _txtPrimario,
-                                                  fontSize: 12),
-                                              onChanged: (_) => setState(
-                                                  () => _calcularValores()),
-                                            ),
-                                          ),
-                                          if (_remanentePrestacionesUsd > 0.01)
-                                            Text(
-                                              "Remanente previo: \$${_remanentePrestacionesUsd.toStringAsFixed(2)}",
-                                              style: const TextStyle(
-                                                  fontSize: 10,
-                                                  color: _txtSuave),
-                                            ),
-                                        ],
-                                      ),
                                   ],
                                 ),
                               ),
@@ -2184,6 +2270,43 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                     ),
                                   ],
                                 ),
+                              if (esLiquidacion || esAnticipoAntiguedad)
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 6,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    Checkbox(
+                                      value: _aplicarRetencionPrestaciones,
+                                      onChanged: (v) => setState(() {
+                                        _aplicarRetencionPrestaciones =
+                                            v ?? false;
+                                        _calcularValores();
+                                      }),
+                                    ),
+                                    const Text(
+                                        "Retener a cuenta de Prestaciones",
+                                        style: TextStyle(
+                                            fontSize: 12, color: _txtPrimario)),
+                                    SizedBox(
+                                      width: 100,
+                                      child: TextField(
+                                        controller: _retenidoPrestacionesCtrl,
+                                        keyboardType: TextInputType.number,
+                                        style: const TextStyle(
+                                            color: _txtPrimario, fontSize: 12),
+                                        onChanged: (_) =>
+                                            setState(() => _calcularValores()),
+                                      ),
+                                    ),
+                                    if (_remanentePrestacionesUsd > 0.01)
+                                      Text(
+                                        "Remanente previo: \$${_remanentePrestacionesUsd.toStringAsFixed(2)}",
+                                        style: const TextStyle(
+                                            fontSize: 10, color: _txtSuave),
+                                      ),
+                                  ],
+                                ),
                             ],
                           ),
                         ),
@@ -2417,21 +2540,6 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                 icon: const Icon(Icons.bookmark_add, size: 18),
                                 label: const Text("Guardar Corte"),
                               ),
-                            OutlinedButton.icon(
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: _azulApp,
-                                side: const BorderSide(color: _azulApp),
-                              ),
-                              onPressed: () => _imprimirComprobante({
-                                'nombre': _nombreTrabajador,
-                                'cedula': _cedulaReal,
-                                'tipo': _tipoOperacion,
-                                'montoUSD': _montoNetoDivisas,
-                                'montoBs': netoBs,
-                              }, false),
-                              icon: const Icon(Icons.print, size: 18),
-                              label: const Text("Imprimir"),
-                            ),
                           ],
                         ),
                       ],
