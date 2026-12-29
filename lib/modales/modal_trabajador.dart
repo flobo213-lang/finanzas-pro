@@ -64,6 +64,7 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
       TextEditingController(text: "0.00");
 
   bool _incluirSemanaEnLiquidacion = true;
+  bool _soloPrestacionesRestantes = false;
   DateTime _fechaCorteReferencia = DateTime.now();
 
   bool _aplicarDescuentoAdelantos = false;
@@ -821,17 +822,23 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
 
     if (esOperacionConBeneficios) {
       _diasPrestaciones = diasPrestFinal;
-      _diasVacaciones = diasVacFrac;
-      _diasUtilidades = diasUtilFrac;
-      _totalDiasBeneficios =
-          _diasPrestaciones + _diasVacaciones + _diasUtilidades;
-
       _detallePrestacionesBruto = _diasPrestaciones * _salarioIntegral;
-      // Resta el remanente/abono previo de prestaciones para mostrar solo el saldo pendiente
       _detallePrestaciones =
           _mathMax(0.0, _detallePrestacionesBruto - _remanentePrestacionesUsd);
-      _detalleVacaciones = _diasVacaciones * _salarioDiario;
-      _detalleUtilidades = _diasUtilidades * _salarioDiario;
+
+      if (_soloPrestacionesRestantes) {
+        _diasVacaciones = 0.0;
+        _diasUtilidades = 0.0;
+        _detalleVacaciones = 0.0;
+        _detalleUtilidades = 0.0;
+      } else {
+        _diasVacaciones = diasVacFrac;
+        _diasUtilidades = diasUtilFrac;
+        _detalleVacaciones = _diasVacaciones * _salarioDiario;
+        _detalleUtilidades = _diasUtilidades * _salarioDiario;
+      }
+      _totalDiasBeneficios =
+          _diasPrestaciones + _diasVacaciones + _diasUtilidades;
     }
 
     final salExacto = _detalleSemana +
@@ -1369,7 +1376,7 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
         pw.MultiPage(
           pageFormat: PdfPageFormat(
             80 * PdfPageFormat.mm,
-            double.infinity,
+            320 * PdfPageFormat.mm,
             marginAll: 3 * PdfPageFormat.mm,
           ),
           build: (_) => contenido,
@@ -1388,7 +1395,14 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
       );
     }
 
-    await Printing.layoutPdf(onLayout: (format) async => doc.save());
+    try {
+      await Printing.layoutPdf(
+        name: 'Recibo_${r['idTx'] ?? '80mm'}_${es80mm ? '80mm' : 'A4'}',
+        onLayout: (format) async => doc.save(),
+      );
+    } catch (e) {
+      _snack("Error al generar PDF: $e", error: true);
+    }
   }
 
   Future<void> _procesarOperacion() async {
@@ -1437,6 +1451,27 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
         "detPrestaciones": _r2(_detallePrestaciones),
         "detVacaciones": _r2(_detalleVacaciones),
         "detUtilidades": _r2(_detalleUtilidades),
+        "soloPrestacionesRestantes": _soloPrestacionesRestantes,
+        "prestacionesCausadasUsd": _r2(_detallePrestacionesBruto),
+        "abonosPreviosPrestUsd": _r2(_remanentePrestacionesUsd),
+        "prestacionesImputadasUsd": _r2(_detallePrestaciones),
+        "prestacionesSaldoPendienteUsd": _r2(
+          _mathMax(
+            0.0,
+            _detallePrestacionesBruto -
+                _remanentePrestacionesUsd -
+                _detallePrestaciones,
+          ),
+        ),
+        "vacacionesEstado": _soloPrestacionesRestantes
+            ? "NO_IMPUTADO_EN_ESTE_ACTO"
+            : (_esMontoActivo(_detalleVacaciones) ? "IMPUTADO" : "SIN_MONTO"),
+        "utilidadesEstado": _soloPrestacionesRestantes
+            ? "NO_IMPUTADO_EN_ESTE_ACTO"
+            : (_esMontoActivo(_detalleUtilidades) ? "IMPUTADO" : "SIN_MONTO"),
+        "textoLegal": _soloPrestacionesRestantes
+            ? "RECIBO VÁLIDO POR SEMANA DE TRABAJO Y SALDO PENDIENTE DE PRESTACIONES DETALLADO (VACACIONES/UTILIDADES NO LIQUIDADAS EN ESTE ACTO)."
+            : "RECIBO VÁLIDO ÚNICAMENTE POR LOS CONCEPTOS Y PERÍODO/CORTE DETALLADOS, SIN RENUNCIA A DERECHOS IRRENUNCIABLES LOTTT.",
         "montoTotal": _r2(_montoNetoDivisas),
         "montoBruto": _r2(_totalDivisasCalculado),
         "totalSalarial": _r2(_totalSalarial),
@@ -1473,8 +1508,6 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
         "monedaDescuentoAdelantos": _monedaDescuentoAdelantos,
         "retenidoPrestacionesUsd": _retenidoPrestacionesAplicadoUsd,
         "remanentePrestacionesUsd": _remanentePrestacionesUsd,
-        "textoLegal":
-            "RECIBO VÁLIDO ÚNICAMENTE POR LOS CONCEPTOS Y PERÍODO/CORTE DETALLADOS, SIN RENUNCIA A DERECHOS IRRENUNCIABLES LOTTT.",
       },
     );
 
@@ -2064,14 +2097,14 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                   crossAxisAlignment: WrapCrossAlignment.center,
                                   children: [
                                     FilterChip(
-                                      selected: _incluirSemanaEnLiquidacion,
+                                      selected: _soloPrestacionesRestantes,
                                       label: const Text(
-                                        "Incluir semana de trabajo",
+                                        "Solo Semana + Restante Prest.",
                                         style: TextStyle(
                                             fontSize: 12, color: _txtPrimario),
                                       ),
                                       onSelected: (v) => setState(() {
-                                        _incluirSemanaEnLiquidacion = v;
+                                        _soloPrestacionesRestantes = v;
                                         _calcularValores();
                                       }),
                                     ),
