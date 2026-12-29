@@ -323,6 +323,7 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
       _encontrado = false;
       _trabajadorInactivo = false;
       _yaPagadoEnPeriodo = false;
+      _soloPrestacionesRestantes = false;
       _infoPagoExistente = "";
       _nombreTrabajador = "";
       _sueldoBase = 0.0;
@@ -927,18 +928,105 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
   }
 
   Future<void> _buscarTrabajador({String? criterioOverride}) async {
-    final cedula = (criterioOverride ?? _cedulaCtrl.text).trim();
-    if (cedula.isEmpty) return;
+    final criterio = (criterioOverride ?? _cedulaCtrl.text).trim();
+    if (criterio.isEmpty) return;
     setState(() {
       _cargando = true;
       _historialPrestamos.clear();
     });
     try {
-      final res = await ApiService.buscarTrabajadorCompleto(cedula);
+      final res = await ApiService.buscarTrabajadorCompleto(criterio);
       if (!mounted) return;
+
+      final dynamic rawLista = res['candidatos'] ??
+          res['coincidencias'] ??
+          res['resultados'] ??
+          res['trabajadores'] ??
+          res['items'] ??
+          res['lista'] ??
+          (res['data'] is List ? res['data'] : null);
+
+      final List<Map<String, dynamic>> candidatos = rawLista is List
+          ? rawLista
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList()
+          : <Map<String, dynamic>>[];
+
+      setState(() => _cargando = false);
+
+      if (candidatos.length > 1) {
+        final elegido = await showDialog<Map<String, dynamic>>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: Text('Coincidencias para "$criterio"'),
+            content: SizedBox(
+              width: 420,
+              child: ListView.separated(
+                shrinkWrap: true,
+                itemCount: candidatos.length,
+                separatorBuilder: (_, __) => const Divider(height: 1),
+                itemBuilder: (_, i) {
+                  final item = candidatos[i];
+                  final nombre =
+                      (item['nombre'] ?? item['NOMBRE'] ?? 'Sin nombre')
+                          .toString();
+                  final ced = (item['cedula'] ??
+                          item['CEDULA'] ??
+                          item['documento'] ??
+                          '')
+                      .toString();
+                  return ListTile(
+                    title: Text(nombre),
+                    subtitle: Text(ced.isEmpty ? 'Sin cédula' : 'C.I.: $ced'),
+                    onTap: () => Navigator.of(ctx).pop(item),
+                  );
+                },
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Cancelar'),
+              ),
+            ],
+          ),
+        );
+
+        if (!mounted || elegido == null) return;
+
+        final cedElegida = (elegido['cedula'] ??
+                elegido['CEDULA'] ??
+                elegido['documento'] ??
+                '')
+            .toString()
+            .trim();
+
+        if (cedElegida.isNotEmpty &&
+            (elegido['sueldoBase'] == null &&
+                elegido['SALARIO_SEMANAL'] == null)) {
+          await _buscarTrabajador(criterioOverride: cedElegida);
+          return;
+        }
+
+        setState(() {
+          _soloPrestacionesRestantes = false;
+          _seleccionarTrabajador(elegido);
+        });
+        return;
+      }
+
+      if (candidatos.length == 1) {
+        setState(() {
+          _soloPrestacionesRestantes = false;
+          _seleccionarTrabajador(candidatos.first);
+        });
+        return;
+      }
+
       setState(() {
-        _cargando = false;
         if (res['encontrado'] == true) {
+          _soloPrestacionesRestantes = false;
           _seleccionarTrabajador(Map<String, dynamic>.from(res));
         } else {
           _encontrado = false;
@@ -1295,6 +1383,13 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
           style: pw.TextStyle(fontSize: fs - 0.5)),
       pw.Text("Tipo: ${r['tipoLabel'] ?? r['tipo'] ?? r['tipoHoja'] ?? '-'}",
           style: pw.TextStyle(fontSize: fs - 0.5)),
+      if ((detalle['periodoSemana'] ?? r['periodoSemana'] ?? '')
+          .toString()
+          .isNotEmpty)
+        pw.Text(
+          "Período: ${detalle['periodoSemana'] ?? r['periodoSemana']}",
+          style: pw.TextStyle(fontSize: fs - 0.5),
+        ),
       pw.Divider(thickness: 0.8),
       sec("TRABAJADOR"),
       fila("Nombre", nombre, bold: true),
