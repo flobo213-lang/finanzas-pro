@@ -23,7 +23,6 @@ class ModalTrabajador extends StatefulWidget {
   State<ModalTrabajador> createState() => _ModalTrabajadorState();
 }
 
-// Paleta clara moderna
 const Color _azulApp = Color(0xFF0D47A1);
 const Color _oroApp = Color(0xFFB45309);
 const Color _oroHeader = Color(0xFFFBBF24);
@@ -148,6 +147,7 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
   int _mesesTrabajados = 0;
   int _diasTrabajados = 0;
 
+  double _detallePrestacionesBruto = 0.0;
   double _detallePrestaciones = 0.0;
   double _detalleVacaciones = 0.0;
   double _detalleUtilidades = 0.0;
@@ -259,6 +259,8 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
 
   bool get _esConBeneficios => !_esPagoNomina;
 
+  bool _esMontoActivo(double v) => v.abs() >= 0.005;
+
   String _generarIdempKey() {
     final ced = _soloDigitos(_cedulaReal);
     if (_esPagoNomina) {
@@ -330,6 +332,7 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
       _anosTrabajados = 0;
       _mesesTrabajados = 0;
       _diasTrabajados = 0;
+      _detallePrestacionesBruto = 0.0;
       _detallePrestaciones = 0.0;
       _detalleVacaciones = 0.0;
       _detalleUtilidades = 0.0;
@@ -624,57 +627,78 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
         _cargandoRecibos = false;
       });
       if (!mounted) return;
+      String formatoPdf = "80MM";
       showDialog<void>(
         context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text("Recibos y Cortes (V245)",
-              style: TextStyle(fontSize: 14)),
-          content: SizedBox(
-            width: 520,
-            child: _historialRecibos.isEmpty
-                ? const Text("Sin recibos registrados.")
-                : ListView.separated(
-                    shrinkWrap: true,
-                    itemCount: _historialRecibos.length,
-                    separatorBuilder: (_, __) => const Divider(height: 1),
-                    itemBuilder: (_, i) {
-                      final r = _historialRecibos[i] is Map
-                          ? Map<String, dynamic>.from(
-                              _historialRecibos[i] as Map)
-                          : <String, dynamic>{};
-                      return ListTile(
-                        dense: true,
-                        title: Text("${r['idTx']} · ${r['nombre']}",
-                            style: const TextStyle(fontSize: 12)),
-                        subtitle: Text(
-                            "${r['tipo'] ?? r['tipoHoja']} · ${r['fecha']}",
-                            style: const TextStyle(fontSize: 10)),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                                "\$${_fmt.format(_toDouble(r['totalNetoUsd']))}",
-                                style: const TextStyle(
-                                    fontSize: 12, fontWeight: FontWeight.bold)),
-                            IconButton(
-                              tooltip: "Imprimir recibo",
-                              icon: const Icon(Icons.print,
-                                  size: 18, color: _azulApp),
-                              onPressed: () =>
-                                  _imprimirComprobanteDesdeRecibo(r),
-                            ),
-                          ],
-                        ),
-                      );
-                    },
-                  ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text("Cerrar"),
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setLocal) => AlertDialog(
+            title: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text("Recibos y Cortes (V246)",
+                    style: TextStyle(fontSize: 14)),
+                SegmentedButton<String>(
+                  segments: const [
+                    ButtonSegment(value: "80MM", label: Text("80mm")),
+                    ButtonSegment(value: "A4", label: Text("A4")),
+                  ],
+                  selected: {formatoPdf},
+                  onSelectionChanged: (s) =>
+                      setLocal(() => formatoPdf = s.first),
+                ),
+              ],
             ),
-          ],
+            content: SizedBox(
+              width: 520,
+              child: _historialRecibos.isEmpty
+                  ? const Text("Sin recibos registrados.")
+                  : ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: _historialRecibos.length,
+                      separatorBuilder: (_, __) => const Divider(height: 1),
+                      itemBuilder: (_, i) {
+                        final r = _historialRecibos[i] is Map
+                            ? Map<String, dynamic>.from(
+                                _historialRecibos[i] as Map)
+                            : <String, dynamic>{};
+                        return ListTile(
+                          dense: true,
+                          title: Text("${r['idTx']} · ${r['nombre']}",
+                              style: const TextStyle(fontSize: 12)),
+                          subtitle: Text(
+                              "${r['tipo'] ?? r['tipoHoja']} · ${r['fecha']}",
+                              style: const TextStyle(fontSize: 10)),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                  "\$${_fmt.format(_toDouble(r['totalNetoUsd']))}",
+                                  style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.bold)),
+                              IconButton(
+                                tooltip: "Imprimir ($formatoPdf)",
+                                icon: const Icon(Icons.print,
+                                    size: 18, color: _azulApp),
+                                onPressed: () =>
+                                    _imprimirComprobanteDesdeRecibo(
+                                  r,
+                                  es80mm: formatoPdf == "80MM",
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text("Cerrar"),
+              ),
+            ],
+          ),
         ),
       );
     } catch (e) {
@@ -774,6 +798,7 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
     _diasSemanaAplicados = diasSemRaw.clamp(0.0, 7.0);
     final factorSem = _diasSemanaAplicados / 7.0;
 
+    _detallePrestacionesBruto = 0.0;
     _detallePrestaciones = 0.0;
     _detalleVacaciones = 0.0;
     _detalleUtilidades = 0.0;
@@ -801,7 +826,10 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
       _totalDiasBeneficios =
           _diasPrestaciones + _diasVacaciones + _diasUtilidades;
 
-      _detallePrestaciones = _diasPrestaciones * _salarioIntegral;
+      _detallePrestacionesBruto = _diasPrestaciones * _salarioIntegral;
+      // Resta el remanente/abono previo de prestaciones para mostrar solo el saldo pendiente
+      _detallePrestaciones =
+          _mathMax(0.0, _detallePrestacionesBruto - _remanentePrestacionesUsd);
       _detalleVacaciones = _diasVacaciones * _salarioDiario;
       _detalleUtilidades = _diasUtilidades * _salarioDiario;
     }
@@ -853,17 +881,6 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
     _fechaIngresoStr = (res['fechaIngreso'] ?? '').toString();
     if (_fechaIngresoStr.isEmpty) {
       _fechaIngresoStr = DateTime.now().toString().substring(0, 10);
-    }
-
-    if (_fechaIngresoStr.isEmpty) {
-      _snack("Falta fecha de ingreso del trabajador.", error: true);
-      return;
-    }
-    if (_tipoOperacion == "Liquidación / Finiquito" &&
-        _fechaEgresoSeleccionada.isBefore(_parseFechaFlex(_fechaIngresoStr)!)) {
-      _snack("La fecha de egreso no puede ser anterior al ingreso.",
-          error: true);
-      return;
     }
 
     final estadoStr = (res['estado'] ?? '').toString().toUpperCase();
@@ -982,21 +999,6 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
         setState(() => _cambiandoEstado = false);
         _snack("Error al actualizar estado: $e", error: true);
       }
-    }
-  }
-
-  Future<void> _seleccionarFechaEgreso() async {
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: _fechaEgresoSeleccionada,
-      firstDate: DateTime(2000),
-      lastDate: DateTime(2100),
-    );
-    if (picked != null) {
-      setState(() {
-        _fechaEgresoSeleccionada = picked;
-        _calcularValores();
-      });
     }
   }
 
@@ -1144,7 +1146,10 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
     }
   }
 
-  Future<void> _imprimirComprobanteDesdeRecibo(Map<String, dynamic> r) async {
+  Future<void> _imprimirComprobanteDesdeRecibo(
+    Map<String, dynamic> r, {
+    bool es80mm = true,
+  }) async {
     Map<String, dynamic> detalle = <String, dynamic>{};
     final dynamic dRaw = r['detalle'];
     if (dRaw is Map) {
@@ -1155,232 +1160,235 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
         if (parsed is Map) detalle = Map<String, dynamic>.from(parsed);
       } catch (_) {}
     }
+
     String money(dynamic v) => "\$${_fmt.format(_toDouble(v))}";
     String moneyBs(dynamic v) => "Bs ${_fmt.format(_toDouble(v))}";
 
-    final doc = pw.Document();
+    final nombre = (detalle['nombre'] ?? r['nombre'] ?? '-').toString();
+    final cedula = (detalle['cedula'] ?? r['cedula'] ?? '-').toString();
+    final fechaIngreso =
+        (detalle['fechaIngreso'] ?? _fechaIngresoStr).toString();
+    final fechaEgreso = (detalle['fechaEgreso'] ?? '').toString();
+    final tasa = _toDouble(detalle['tasa'] ?? r['tasa']);
+    final antigStr = detalle['antiguedad'] is Map
+        ? "${detalle['antiguedad']['anios']}a ${detalle['antiguedad']['meses']}m ${detalle['antiguedad']['dias']}d"
+        : (detalle['antiguedad'] ?? '-').toString();
 
-    pw.Widget row(String label, String value,
-        {bool bold = false, pw.TextAlign align = pw.TextAlign.right}) {
-      return pw.Padding(
-        padding: const pw.EdgeInsets.symmetric(vertical: 2),
-        child: pw.Row(
-          mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-          children: [
-            pw.Expanded(
-              child: pw.Text(label,
+    final asignaciones = <(String, double, String?)>[
+      ("Semana / Salario", _toDouble(detalle['detSemana']), null),
+      ("Ayuda familiar", _toDouble(detalle['detAyudaFamiliar']), null),
+      ("Bono alimenticio", _toDouble(detalle['detBonoAlimenticio']), null),
+      (
+        "Prestaciones (saldo)",
+        _toDouble(detalle['detPrestaciones']),
+        detalle['detPrestacionesDias'] != null
+            ? "${detalle['detPrestacionesDias']}d"
+            : null,
+      ),
+      (
+        "Vacaciones + Bono",
+        _toDouble(detalle['detVacaciones']),
+        detalle['detVacacionesDias'] != null
+            ? "${detalle['detVacacionesDias']}d"
+            : null,
+      ),
+      (
+        "Utilidades",
+        _toDouble(detalle['detUtilidades']),
+        detalle['detUtilidadesDias'] != null
+            ? "${detalle['detUtilidadesDias']}d"
+            : null,
+      ),
+    ].where((e) => _esMontoActivo(e.$2)).toList();
+
+    final adicionales = <(String, double)>[];
+    if (detalle['adicionales'] is List) {
+      for (final a in detalle['adicionales'] as List) {
+        if (a is Map) {
+          final m = _toDouble(a['monto']);
+          if (_esMontoActivo(m)) {
+            adicionales.add((
+              (a['categoria'] ?? a['concepto'] ?? 'Adicional').toString(),
+              m,
+            ));
+          }
+        }
+      }
+    }
+
+    final deducciones = <(String, double)>[
+      ("Desc. préstamo", _toDouble(detalle['descuentoDeuda'])),
+      ("Desc. faltas", _toDouble(detalle['descuentoFaltas'])),
+      (
+        "Desc. adelantos ant.",
+        _toDouble(detalle['descuentoAdelantosAniosAnteriores']),
+      ),
+      (
+        "Ret. a cuenta Prest.",
+        _toDouble(detalle['retenidoPrestacionesUsd']),
+      ),
+    ].where((e) => _esMontoActivo(e.$2)).toList();
+
+    final deudaAnt = _toDouble(detalle['deudaAnterior']);
+    final deudaDesc = _toDouble(detalle['descuentoDeuda']);
+    final deudaNuevo = _toDouble(detalle['nuevoSaldoDeuda']);
+    final mostrarDeuda = _esMontoActivo(deudaAnt) ||
+        _esMontoActivo(deudaDesc) ||
+        _esMontoActivo(deudaNuevo);
+
+    final brutoUsd = _toDouble(detalle['montoBrutoUSD'] ?? r['totalBrutoUsd']);
+    final netoUsd = _toDouble(detalle['montoUSD'] ?? r['totalNetoUsd']);
+    final netoBs = _toDouble(detalle['montoBs'] ?? r['totalNetoBs']);
+    final cuenta = (detalle['cuenta'] ?? r['cuenta'] ?? '').toString();
+    final notaLegal = (detalle['textoLegal'] ??
+            "RECIBO VÁLIDO ÚNICAMENTE POR LOS CONCEPTOS Y PERÍODO/CORTE DETALLADOS, SIN RENUNCIA A DERECHOS IRRENUNCIABLES LOTTT.")
+        .toString();
+
+    final doc = pw.Document();
+    final double fs = es80mm ? 7.8 : 9.5;
+    final double fsTitle = es80mm ? 10.5 : 15.0;
+
+    pw.Widget fila(String k, String v, {bool bold = false}) => pw.Padding(
+          padding: const pw.EdgeInsets.symmetric(vertical: 1.4),
+          child: pw.Row(
+            mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            children: [
+              pw.Expanded(
+                child: pw.Text(k,
+                    style: pw.TextStyle(
+                        fontSize: fs,
+                        fontWeight:
+                            bold ? pw.FontWeight.bold : pw.FontWeight.normal)),
+              ),
+              pw.SizedBox(width: 4),
+              pw.Text(v,
                   style: pw.TextStyle(
-                    fontSize: 9.5,
-                    fontWeight:
-                        bold ? pw.FontWeight.bold : pw.FontWeight.normal,
-                  )),
+                      fontSize: fs,
+                      fontWeight:
+                          bold ? pw.FontWeight.bold : pw.FontWeight.normal)),
+            ],
+          ),
+        );
+
+    pw.Widget sec(String t) => pw.Padding(
+          padding: const pw.EdgeInsets.only(top: 6, bottom: 2),
+          child: pw.Text(t,
+              style: pw.TextStyle(
+                  fontSize: fs,
+                  fontWeight: pw.FontWeight.bold,
+                  color: PdfColors.blueGrey800)),
+        );
+
+    final contenido = <pw.Widget>[
+      pw.Text("CONTROL Y GESTIÓN",
+          style:
+              pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: fsTitle)),
+      pw.Text("Folio: ${r['idTx'] ?? '-'} · Fecha: ${r['fecha'] ?? '-'}",
+          style: pw.TextStyle(fontSize: fs - 0.5)),
+      pw.Text("Tipo: ${r['tipoLabel'] ?? r['tipo'] ?? r['tipoHoja'] ?? '-'}",
+          style: pw.TextStyle(fontSize: fs - 0.5)),
+      pw.Divider(thickness: 0.8),
+      sec("TRABAJADOR"),
+      fila("Nombre", nombre, bold: true),
+      fila("Cédula", "V-$cedula"),
+      if (fechaIngreso.isNotEmpty) fila("F. Ingreso", fechaIngreso),
+      if (fechaEgreso.isNotEmpty) fila("F. Corte/Egreso", fechaEgreso),
+      fila("Antigüedad", antigStr),
+      if (tasa > 0) fila("Tasa", moneyBs(tasa)),
+      if (asignaciones.isNotEmpty) ...[
+        pw.Divider(thickness: 0.6),
+        sec("ASIGNACIONES"),
+        for (final a in asignaciones)
+          fila(
+            a.$3 != null ? "${a.$1} (${a.$3})" : a.$1,
+            money(a.$2),
+          ),
+      ],
+      if (adicionales.isNotEmpty) ...[
+        pw.Divider(thickness: 0.6),
+        sec("ADICIONALES"),
+        for (final a in adicionales) fila(a.$1, money(a.$2)),
+      ],
+      if (deducciones.isNotEmpty) ...[
+        pw.Divider(thickness: 0.6),
+        sec("DEDUCCIONES"),
+        for (final d in deducciones) fila(d.$1, "-${money(d.$2)}"),
+      ],
+      pw.Divider(thickness: 0.8),
+      sec("RESUMEN"),
+      fila("Bruto USD", money(brutoUsd), bold: true),
+      fila("NETO USD", money(netoUsd), bold: true),
+      fila("NETO BS", moneyBs(netoBs), bold: true),
+      if (mostrarDeuda) ...[
+        pw.Divider(thickness: 0.6),
+        sec("DEUDA"),
+        fila("Anterior", money(deudaAnt)),
+        fila("Descontado", "-${money(deudaDesc)}"),
+        fila("Saldo actual", money(deudaNuevo), bold: true),
+      ],
+      if (cuenta.isNotEmpty) ...[
+        pw.Divider(thickness: 0.6),
+        fila("Forma/Cuenta", cuenta),
+      ],
+      pw.Divider(thickness: 0.6),
+      sec("DECLARACIÓN"),
+      pw.Text(notaLegal, style: pw.TextStyle(fontSize: fs - 0.8)),
+      pw.SizedBox(height: es80mm ? 18 : 34),
+      pw.Row(
+        mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+        children: [
+          pw.Expanded(
+            child: pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              children: [
+                pw.Container(height: 0.7, color: PdfColors.black),
+                pw.SizedBox(height: 2),
+                pw.Text("Entregado", style: pw.TextStyle(fontSize: fs - 1)),
+              ],
             ),
-            pw.Text(value,
-                textAlign: align,
-                style: pw.TextStyle(
-                  fontSize: 9.5,
-                  fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal,
-                )),
-          ],
+          ),
+          pw.SizedBox(width: 12),
+          pw.Expanded(
+            child: pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              children: [
+                pw.Container(height: 0.7, color: PdfColors.black),
+                pw.SizedBox(height: 2),
+                pw.Text("Conforme: V-$cedula",
+                    style: pw.TextStyle(fontSize: fs - 1)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    ];
+
+    if (es80mm) {
+      doc.addPage(
+        pw.MultiPage(
+          pageFormat: PdfPageFormat(
+            80 * PdfPageFormat.mm,
+            double.infinity,
+            marginAll: 3 * PdfPageFormat.mm,
+          ),
+          build: (_) => contenido,
+        ),
+      );
+    } else {
+      doc.addPage(
+        pw.Page(
+          pageFormat: PdfPageFormat.a4,
+          margin: const pw.EdgeInsets.all(24),
+          build: (_) => pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            children: contenido,
+          ),
         ),
       );
     }
 
-    pw.Widget section(String t) => pw.Padding(
-          padding: const pw.EdgeInsets.only(top: 10, bottom: 4),
-          child: pw.Text(t,
-              style: pw.TextStyle(
-                  fontWeight: pw.FontWeight.bold,
-                  fontSize: 10,
-                  color: PdfColors.blueGrey800)),
-        );
-
-    doc.addPage(
-      pw.Page(
-        pageFormat: PdfPageFormat.a4,
-        margin: const pw.EdgeInsets.all(28),
-        build: (_) => pw.Column(
-          crossAxisAlignment: pw.CrossAxisAlignment.start,
-          children: [
-            // Encabezado
-            pw.Row(
-              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-              crossAxisAlignment: pw.CrossAxisAlignment.start,
-              children: [
-                pw.Column(
-                  crossAxisAlignment: pw.CrossAxisAlignment.start,
-                  children: [
-                    pw.Text("CONTROL Y GESTIÓN",
-                        style: pw.TextStyle(
-                            fontWeight: pw.FontWeight.bold, fontSize: 16)),
-                    pw.Text("Comprobante de Pago de Nómina",
-                        style: const pw.TextStyle(fontSize: 10)),
-                  ],
-                ),
-                pw.Column(
-                  crossAxisAlignment: pw.CrossAxisAlignment.end,
-                  children: [
-                    pw.Text("RECIBO DE PAGO",
-                        style: pw.TextStyle(
-                            fontWeight: pw.FontWeight.bold, fontSize: 11)),
-                    pw.Text("Folio: ${r['idTx'] ?? '-'}",
-                        style: const pw.TextStyle(fontSize: 9)),
-                    pw.Text("Fecha pago: ${r['fecha'] ?? '-'}",
-                        style: const pw.TextStyle(fontSize: 9)),
-                    pw.Text(
-                        "Tipo: ${r['tipoLabel'] ?? r['tipo'] ?? r['tipoHoja'] ?? '-'}",
-                        style: const pw.TextStyle(fontSize: 9)),
-                  ],
-                ),
-              ],
-            ),
-            pw.Divider(thickness: 1),
-
-            // Datos del trabajador
-            section("DATOS DEL TRABAJADOR"),
-            row("Nombre y apellido",
-                "${detalle['nombre'] ?? r['nombre'] ?? '-'}",
-                bold: true),
-            row("Cédula", "V-${detalle['cedula'] ?? r['cedula'] ?? '-'}"),
-            row("Antigüedad",
-                "${detalle['antiguedad'] is Map ? '${detalle['antiguedad']['anios']} a, ${detalle['antiguedad']['meses']} m, ${detalle['antiguedad']['dias']} d' : (detalle['antiguedad'] ?? '-')}"),
-            row("F. Ingreso", "${detalle['fechaIngreso'] ?? '-'}"),
-            if ((detalle['fechaEgreso'] ?? '').toString().isNotEmpty)
-              row("F. Egreso", "${detalle['fechaEgreso']}"),
-            row("Tasa aplicada", moneyBs(detalle['tasa'] ?? 0)),
-
-            pw.Divider(),
-
-            // Asignaciones
-            section("ASIGNACIONES"),
-            row("Semana / Sueldo", money(detalle['detSemana'])),
-            row("Ayuda familiar", money(detalle['detAyudaFamiliar'])),
-            row("Bono alimenticio", money(detalle['detBonoAlimenticio'])),
-            row("Prestaciones sociales",
-                "${money(detalle['detPrestaciones'])}  (${detalle['detPrestacionesDias'] ?? '-'} d)"),
-            row("Vacaciones + Bono vacacional",
-                "${money(detalle['detVacaciones'])}  (${detalle['detVacacionesDias'] ?? '-'} d)"),
-            row("Utilidades",
-                "${money(detalle['detUtilidades'])}  (${detalle['detUtilidadesDias'] ?? '-'} d)"),
-
-            if (detalle['adicionales'] is List &&
-                (detalle['adicionales'] as List).isNotEmpty) ...[
-              section("PAGOS ADICIONALES"),
-              for (final a in detalle['adicionales'] as List)
-                if (a is Map)
-                  row("${a['categoria'] ?? 'Adicional'}", money(a['monto'])),
-            ],
-
-            pw.Divider(),
-
-            // Deducciones
-            section("DEDUCCIONES"),
-            row("Descuento préstamo", "-${money(detalle['descuentoDeuda'])}"),
-            row("Descuento faltas", "-${money(detalle['descuentoFaltas'])}"),
-            if (_toDouble(detalle['descuentoAdelantosAniosAnteriores']) > 0.01)
-              row("Descuento adelantos ant.",
-                  "-${money(detalle['descuentoAdelantosAniosAnteriores'])}"),
-            if (_toDouble(detalle['retenidoPrestacionesUsd']) > 0.01)
-              row("Retenido a cuenta de Prestaciones",
-                  "-${money(detalle['retenidoPrestacionesUsd'])}"),
-
-            pw.Divider(),
-
-            // Totales
-            section("RESUMEN DE PAGO"),
-            row("Total Bruto USD",
-                money(detalle['montoBrutoUSD'] ?? r['totalBrutoUsd']),
-                bold: true),
-            row("NETO USD", money(detalle['montoUSD'] ?? r['totalNetoUsd']),
-                bold: true),
-            row("NETO BS", moneyBs(detalle['montoBs'] ?? r['totalNetoBs']),
-                bold: true),
-
-            pw.Divider(),
-
-            // Deuda
-            section("ESTADO DE DEUDA DEL TRABAJADOR"),
-            row("Deuda anterior", money(detalle['deudaAnterior'])),
-            row("Descontado en este pago",
-                "-${money(detalle['descuentoDeuda'])}"),
-            row("Nuevo saldo de deuda", money(detalle['nuevoSaldoDeuda']),
-                bold: true),
-
-            pw.Divider(),
-
-            // Fuentes de pago
-            if ((detalle['cuenta'] ?? '').toString().isNotEmpty) ...[
-              section("FORMA DE PAGO"),
-              pw.Text("${detalle['cuenta']}",
-                  style: const pw.TextStyle(fontSize: 9.5)),
-              pw.SizedBox(height: 6),
-            ],
-
-            // Texto legal
-            section("DECLARACIÓN"),
-            pw.Text(
-              (detalle['textoLegal'] ??
-                      "HE RECIBIDO A MI ENTERA SATISFACCIÓN EL PAGO CORRESPONDIENTE.")
-                  .toString(),
-              style: const pw.TextStyle(fontSize: 9),
-            ),
-            if (detalle['notaLegalBono'] != null) ...[
-              pw.SizedBox(height: 4),
-              pw.Text("${detalle['notaLegalBono']}",
-                  style: const pw.TextStyle(fontSize: 8)),
-            ],
-
-            pw.SizedBox(height: 40),
-
-            // Firmas
-            pw.Row(
-              mainAxisAlignment: pw.MainAxisAlignment.spaceAround,
-              children: [
-                pw.Column(children: [
-                  pw.Container(width: 180, height: 0.7, color: PdfColors.black),
-                  pw.SizedBox(height: 4),
-                  pw.Text("Entregado por CONTROL Y GESTIÓN",
-                      style: const pw.TextStyle(fontSize: 9)),
-                ]),
-                pw.Column(children: [
-                  pw.Container(width: 180, height: 0.7, color: PdfColors.black),
-                  pw.SizedBox(height: 4),
-                  pw.Text(
-                      "Recibido conforme: ${r['nombre'] ?? detalle['nombre'] ?? ''}",
-                      style: const pw.TextStyle(fontSize: 9)),
-                  pw.Text("C.I. V-${r['cedula'] ?? detalle['cedula'] ?? ''}",
-                      style: const pw.TextStyle(fontSize: 8)),
-                ]),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
     await Printing.layoutPdf(onLayout: (format) async => doc.save());
-  }
-
-  pw.Widget _pdfRow(String label, String value, bool compact,
-      {bool bold = false}) {
-    final s = compact ? 8.0 : 10.0;
-    return pw.Padding(
-      padding: const pw.EdgeInsets.symmetric(vertical: 1.2),
-      child: pw.Row(
-        mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-        children: [
-          pw.Text(label,
-              style: pw.TextStyle(
-                  fontSize: s,
-                  fontWeight:
-                      bold ? pw.FontWeight.bold : pw.FontWeight.normal)),
-          pw.Text(value,
-              style: pw.TextStyle(
-                  fontSize: s,
-                  fontWeight:
-                      bold ? pw.FontWeight.bold : pw.FontWeight.normal)),
-        ],
-      ),
-    );
   }
 
   Future<void> _procesarOperacion() async {
@@ -1408,9 +1416,6 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
     final descAdelantos = _descAdelantosAplicadoUsd;
     final nuevoSaldoDeuda = _r2(_mathMax(0.0, _deudaPendiente - descDeuda));
     final esLiquidacion = _tipoOperacion == "Liquidación / Finiquito";
-    final fechaEgreso = esLiquidacion
-        ? DateFormat('yyyy-MM-dd').format(_fechaEgresoSeleccionada)
-        : "";
     final idempKey = _generarIdempKey();
     final antiguedadStr =
         "$_anosTrabajados años, $_mesesTrabajados meses, $_diasTrabajados días";
@@ -1423,7 +1428,15 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
         "idempotenciaKey": idempKey,
         "cedula": _cedulaReal,
         "nombre": _nombreTrabajador,
+        "fechaIngreso": _fechaIngresoStr,
         "adicionales": _adicionales,
+        "detSemana": _r2(_detalleSemana),
+        "detAyudaFamiliar": _r2(_detalleAyudaFamiliar),
+        "detBonoAlimenticio": _r2(_detalleBonoAlimenticio),
+        "detPrestacionesBruto": _r2(_detallePrestacionesBruto),
+        "detPrestaciones": _r2(_detallePrestaciones),
+        "detVacaciones": _r2(_detalleVacaciones),
+        "detUtilidades": _r2(_detalleUtilidades),
         "montoTotal": _r2(_montoNetoDivisas),
         "montoBruto": _r2(_totalDivisasCalculado),
         "totalSalarial": _r2(_totalSalarial),
@@ -1460,6 +1473,8 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
         "monedaDescuentoAdelantos": _monedaDescuentoAdelantos,
         "retenidoPrestacionesUsd": _retenidoPrestacionesAplicadoUsd,
         "remanentePrestacionesUsd": _remanentePrestacionesUsd,
+        "textoLegal":
+            "RECIBO VÁLIDO ÚNICAMENTE POR LOS CONCEPTOS Y PERÍODO/CORTE DETALLADOS, SIN RENUNCIA A DERECHOS IRRENUNCIABLES LOTTT.",
       },
     );
 
@@ -1832,6 +1847,14 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                         color: _rojoApp,
                                         fontWeight: FontWeight.bold),
                                   ),
+                                  if (_remanentePrestacionesUsd > 0.005)
+                                    Text(
+                                      "Abonos Prest.: \$${_remanentePrestacionesUsd.toStringAsFixed(2)}",
+                                      style: const TextStyle(
+                                          fontSize: 11,
+                                          color: _azulApp,
+                                          fontWeight: FontWeight.w600),
+                                    ),
                                 ],
                               ),
                               if (_infoPagoExistente.isNotEmpty) ...[
@@ -1950,8 +1973,9 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                                     color: _txtPrimario))),
                                       ],
                                       onChanged: (v) {
-                                        if (v != null)
+                                        if (v != null) {
                                           setState(() => _fuenteTasa = v);
+                                        }
                                       },
                                     ),
                                   ),
@@ -2024,8 +2048,9 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                                     color: _txtPrimario))),
                                       ],
                                       onChanged: (v) {
-                                        if (v != null)
+                                        if (v != null) {
                                           setState(() => _origenFondos = v);
+                                        }
                                       },
                                     ),
                                   ),
@@ -2095,6 +2120,10 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                     _filaValor(
                                         "Prestaciones (${_diasPrestaciones.toStringAsFixed(1)} d)",
                                         _detallePrestaciones),
+                                    if (_remanentePrestacionesUsd > 0.005)
+                                      _filaValor("Abonos previos Prest.",
+                                          _remanentePrestacionesUsd,
+                                          colorValor: _azulApp),
                                     _filaValor(
                                         "Vacaciones (${_diasVacaciones.toStringAsFixed(1)} d)",
                                         _detalleVacaciones),
@@ -2162,9 +2191,10 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                               ))
                                           .toList(),
                                       onChanged: (v) {
-                                        if (v != null)
+                                        if (v != null) {
                                           setState(
                                               () => _categoriaAdicionalTmp = v);
+                                        }
                                       },
                                     ),
                                   ),

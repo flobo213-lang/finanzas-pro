@@ -96,7 +96,7 @@ function doGet(e) {
   }
 }
 
-function doPost(e) {
+  function doPost(e) {
   try {
     var req = extraerDatosPeticion(e);
     if (req.action !== "") return manejarPeticionApi(req.action, req.payload);
@@ -175,6 +175,11 @@ function manejarPeticionApi(action, payload) {
       else if (action === "obtenerHistorialRecibos") resG = obtenerHistorialRecibos(payload);
       else if (action === "calcularLiquidacionTrabajador") resG = calcularLiquidacionTrabajador(payload);
       else if (action === "obtenerDetalleRecibo") resG = obtenerDetalleRecibo(payload);
+      else if (action === "obtenerEstadoFinanciero") resG = obtenerEstadoFinanciero(payload);
+      else if (action === "obtenerResumenCierreDiario") resG = obtenerResumenCierreDiario(payload);
+      else if (action === "obtenerColaNomina") resG = obtenerColaNomina(payload);
+      else if (action === "verificarPagoPeriodoTrabajador") resG = verificarPagoPeriodoTrabajador(payload);
+      else if (action === "auditarIntegridadSaldos") resG = auditarIntegridadSaldos(payload ? payload.dryRun : true);
     } catch (err) {
       return responderJSON({ status: "ERROR", mensaje: "Excepción GET: " + err.toString() });
     }
@@ -206,6 +211,8 @@ function manejarPeticionApi(action, payload) {
     else if (action === "actualizarEstadoTrabajador") res = actualizarEstadoTrabajador(payload);
     else if (action === "registrarLiquidacionTrabajador") res = registrarLiquidacionTrabajador(payload);
     else if (action === "guardarCorteTrabajador") res = guardarCorteTrabajador(payload);
+    else if (action === "registrarNuevoTrabajador") res = registrarNuevoTrabajador(payload);
+    else if (action === "darDeBajaTrabajador") res = darDeBajaTrabajador(payload);
     return responderJSON(res);
   } catch (err) {
     return responderJSON({ status: "ERROR", mensaje: "Excepción POST: " + err.toString() });
@@ -4890,9 +4897,24 @@ function verificarPagoPeriodoTrabajador(payload) {
 
   return { status: "SUCCESS", yaPagado: false, fechaPago: "", idTxPago: "", periodo: periodo };
 }
+
 // ============================================================================
-// SECCION 15: LIQUIDACIONES LOTTT, CORTES Y RECIBOS (V245)
+// SECCION 15: LIQUIDACIONES LOTTT, CORTES Y RECIBOS (V246)
 // ============================================================================
+
+function _num15_(val) {
+  if (typeof limpiarNumero === "function") return limpiarNumero(val);
+  return parseNumeroGas_(val);
+}
+
+function _r2_15_(val) {
+  if (typeof _r2 === "function") return _r2(val);
+  return redondear2_(val);
+}
+
+function _esMontoActivo_(val) {
+  return Math.abs(_num15_(val)) >= 0.005;
+}
 
 function parseNumeroGas_(val) {
   if (typeof val === "number") return isFinite(val) ? val : 0;
@@ -5003,7 +5025,7 @@ function obtenerTasaLiquidacionInfo_(payload, fechaRefISO) {
 function buscarFilaTrabajador_(sheet, payload) {
   var lastRow = sheet.getLastRow();
   if (lastRow < 2) return null;
-  var data = sheet.getRange(2, 1, lastRow - 1, 14).getValues();
+  var data = sheet.getRange(2, 1, lastRow - 1, Math.max(14, sheet.getLastColumn())).getValues();
   var idBuscado = String((payload && (payload.idTrabajador || payload.id)) || "").trim().toUpperCase();
   var cedBuscada = String((payload && (payload.cedula || payload.documento)) || "").replace(/[^0-9]/g, "");
   var nomBuscado = String((payload && payload.nombre) || "").trim().toUpperCase();
@@ -5020,25 +5042,121 @@ function buscarFilaTrabajador_(sheet, payload) {
   return null;
 }
 
-function _formatearTextoRecibo_(rec) {
+function _construirResumen80mm_(rec, tipoHoja) {
   var r = rec || {};
-  var esCorte = String(r.tipoHoja || r.tipo || "").toUpperCase().indexOf("CORTE") !== -1;
+  var des = r.desglose || {};
+  var tot = r.totales || {};
+  var tipoRef = tipoHoja || r.tipoHoja || r.tipo || "";
+  var esCorte = String(tipoRef).toUpperCase().indexOf("CORTE") !== -1;
+
+  var asignaciones = [];
+  var detSemana = _num15_(r.detSemana !== undefined ? r.detSemana : des.montoSemanaUsd);
+  var detPrest = _num15_(r.detPrestaciones !== undefined ? r.detPrestaciones : des.montoPrestacionesUsd);
+  var detVac = _num15_(r.detVacaciones !== undefined ? r.detVacaciones : des.montoVacacionesUsd);
+  var detUtil = _num15_(r.detUtilidades !== undefined ? r.detUtilidades : des.montoUtilidadesUsd);
+  var detAyuda = _num15_(r.detAyudaFamiliar);
+  var detBono = _num15_(r.detBonoAlimenticio);
+
+  if (_esMontoActivo_(detSemana)) asignaciones.push({ label: "Semana / Salario", montoUsd: _r2_15_(detSemana) });
+  if (_esMontoActivo_(detAyuda)) asignaciones.push({ label: "Ayuda familiar", montoUsd: _r2_15_(detAyuda) });
+  if (_esMontoActivo_(detBono)) asignaciones.push({ label: "Bono alimenticio", montoUsd: _r2_15_(detBono) });
+  if (_esMontoActivo_(detPrest)) asignaciones.push({ label: "Prestaciones (saldo)", montoUsd: _r2_15_(detPrest) });
+  if (_esMontoActivo_(detVac)) asignaciones.push({ label: "Vacaciones + Bono", montoUsd: _r2_15_(detVac) });
+  if (_esMontoActivo_(detUtil)) asignaciones.push({ label: "Utilidades", montoUsd: _r2_15_(detUtil) });
+
+  var adicionales = [];
+  if (Array.isArray(r.adicionales)) {
+    for (var i = 0; i < r.adicionales.length; i++) {
+      var item = r.adicionales[i] || {};
+      var m = _num15_(item.monto);
+      if (_esMontoActivo_(m)) {
+        adicionales.push({ label: String(item.categoria || item.concepto || "Adicional"), montoUsd: _r2_15_(m) });
+      }
+    }
+  }
+
+  var deducciones = [];
+  var descDeuda = _num15_(r.deudaDescontadaUsd !== undefined ? r.deudaDescontadaUsd : (r.descuentoDeuda !== undefined ? r.descuentoDeuda : tot.deudaDescontadaUsd));
+  var descFaltas = _num15_(r.descuentoFaltas);
+  var retPrest = _num15_(r.retenidoPrestacionesUsd);
+
+  if (_esMontoActivo_(descDeuda)) deducciones.push({ label: "Desc. prestamo", montoUsd: _r2_15_(descDeuda) });
+  if (_esMontoActivo_(descFaltas)) deducciones.push({ label: "Desc. faltas", montoUsd: _r2_15_(descFaltas) });
+  if (_esMontoActivo_(retPrest)) deducciones.push({ label: "Ret. a cuenta Prest.", montoUsd: _r2_15_(retPrest) });
+
+  var deudaAnt = _num15_(r.deudaAnterior);
+  var deudaNuevo = _num15_(r.nuevoSaldoDeuda !== undefined ? r.nuevoSaldoDeuda : tot.saldoDeudaPendienteUsd);
+  var mostrarDeuda = _esMontoActivo_(deudaAnt) || _esMontoActivo_(descDeuda) || _esMontoActivo_(deudaNuevo);
+
+  return {
+    anchoMm: 80,
+    esCorte: esCorte,
+    folio: String(r.idTx || ""),
+    fecha: String(r.fecha || ""),
+    fechaIngreso: String(r.fechaIngreso || ""),
+    fechaCorte: String(r.fechaEgreso || r.fechaCorte || ""),
+    periodoCubierto: String(r.periodoCubierto || ""),
+    asignaciones: asignaciones,
+    adicionales: adicionales,
+    deducciones: deducciones,
+    mostrarDeuda: mostrarDeuda,
+    deudaAnteriorUsd: _r2_15_(deudaAnt),
+    deudaDescontadaUsd: _r2_15_(descDeuda),
+    nuevoSaldoDeudaUsd: _r2_15_(deudaNuevo),
+    totalBrutoUsd: _r2_15_(r.totalBrutoUsd !== undefined ? r.totalBrutoUsd : (r.montoBrutoUSD !== undefined ? r.montoBrutoUSD : tot.totalBrutoUsd)),
+    totalNetoUsd: _r2_15_(r.totalNetoUsd !== undefined ? r.totalNetoUsd : (r.montoUSD !== undefined ? r.montoUSD : tot.totalNetoUsd)),
+    totalNetoBs: _r2_15_(r.totalNetoBs !== undefined ? r.totalNetoBs : (r.montoBs !== undefined ? r.montoBs : tot.totalNetoBs)),
+    tasa: _num15_(r.tasa),
+    cuenta: String(r.cuenta || ""),
+    notaLegal: "Recibo valido unicamente por los conceptos y periodo/corte detallados, sin renuncia a derechos irrenunciables LOTTT."
+  };
+}
+
+function _formatearTextoRecibo_(rec, tipoHoja) {
+  var r = rec || {};
+  var res = _construirResumen80mm_(r, tipoHoja);
   var lineas = [];
-  lineas.push(esCorte ? "CORTE INFORMATIVO" : "RECIBO DE LIQUIDACION");
-  if (r.idTx) lineas.push("Folio: " + r.idTx);
-  if (r.fecha) lineas.push("Fecha: " + r.fecha);
-  if (r.nombre) lineas.push("Trabajador: " + r.nombre + (r.cedula ? " (" + r.cedula + ")" : ""));
+  lineas.push(res.esCorte ? "CORTE INFORMATIVO (80MM)" : "RECIBO DE PAGO / LIQUIDACION (80MM)");
+  if (res.folio) lineas.push("Folio: " + res.folio);
+  if (res.fecha) lineas.push("Fecha: " + res.fecha);
+  if (r.nombre) lineas.push("Trabajador: " + r.nombre + (r.cedula ? " (V-" + String(r.cedula).replace(/^V-?/i, "") + ")" : ""));
+  if (res.fechaIngreso) lineas.push("F. Ingreso: " + res.fechaIngreso);
+  if (res.fechaCorte) lineas.push("F. Corte: " + res.fechaCorte);
+  if (res.periodoCubierto) lineas.push("Periodo: " + res.periodoCubierto);
   if (r.antiguedad && typeof r.antiguedad === "object") {
     lineas.push("Antiguedad: " + r.antiguedad.anios + "a " + r.antiguedad.meses + "m " + r.antiguedad.dias + "d");
   } else if (r.antiguedad) {
     lineas.push("Antiguedad: " + r.antiguedad);
   }
-  if (r.totalBrutoUsd !== undefined) lineas.push("Bruto USD: $" + redondear2_(r.totalBrutoUsd).toFixed(2));
-  if (r.deudaDescontadaUsd) lineas.push("Deuda descontada USD: $" + redondear2_(r.deudaDescontadaUsd).toFixed(2));
-  if (r.totalNetoUsd !== undefined) lineas.push("Neto USD: $" + redondear2_(r.totalNetoUsd).toFixed(2));
-  if (r.totalNetoBs !== undefined) lineas.push("Neto Bs: " + redondear2_(r.totalNetoBs).toFixed(2));
-  if (r.comisionBs) lineas.push("Comision Bs: " + redondear2_(r.comisionBs).toFixed(2));
-  if (r.cuenta && !esCorte) lineas.push("Cuenta: " + r.cuenta);
+  if (res.tasa > 0) lineas.push("Tasa: Bs " + res.tasa.toFixed(2));
+
+  if (res.asignaciones.length > 0) {
+    lineas.push("--- ASIGNACIONES ---");
+    for (var i = 0; i < res.asignaciones.length; i++) {
+      lineas.push(res.asignaciones[i].label + ": $" + res.asignaciones[i].montoUsd.toFixed(2));
+    }
+  }
+  if (res.adicionales.length > 0) {
+    lineas.push("--- ADICIONALES ---");
+    for (var j = 0; j < res.adicionales.length; j++) {
+      lineas.push(res.adicionales[j].label + ": $" + res.adicionales[j].montoUsd.toFixed(2));
+    }
+  }
+  if (res.deducciones.length > 0) {
+    lineas.push("--- DEDUCCIONES ---");
+    for (var k = 0; k < res.deducciones.length; k++) {
+      lineas.push(res.deducciones[k].label + ": -$" + res.deducciones[k].montoUsd.toFixed(2));
+    }
+  }
+
+  lineas.push("Bruto USD: $" + res.totalBrutoUsd.toFixed(2));
+  lineas.push("Neto USD: $" + res.totalNetoUsd.toFixed(2));
+  lineas.push("Neto Bs: " + res.totalNetoBs.toFixed(2));
+  if (res.mostrarDeuda) {
+    lineas.push("Deuda ant/desc/saldo: $" + res.deudaAnteriorUsd.toFixed(2) + " / -$" + res.deudaDescontadaUsd.toFixed(2) + " / $" + res.nuevoSaldoDeudaUsd.toFixed(2));
+  }
+  if (res.cuenta && !res.esCorte) lineas.push("Forma/Cuenta: " + res.cuenta);
+  lineas.push(res.notaLegal);
   return lineas.join("\n");
 }
 
@@ -5052,18 +5170,20 @@ function calcularLiquidacionTrabajador(payload) {
   if (!match) return { status: "ERROR", mensaje: "Trabajador no encontrado" };
 
   var r = match.row;
-  var fechaIngreso = parseFechaLiquidacion_(p.fechaIngreso || r[3]);
+  var fechaIngreso = parseFechaLiquidacion_(p.fechaIngreso || r[4]);
   var fechaEgreso = parseFechaLiquidacion_(
-  p.fechaEgreso ||
-  p.fechaCorteReferencia ||
-  p.fechaCorte ||
-  new Date()
-);
-  var esAnticipoOp = (p.tipoOperacion || "").toUpperCase().indexOf("ANTICIPO") !== -1
-  || (p.criterio || "").toUpperCase().indexOf("ANTICIPO") !== -1;
-if (!fechaIngreso || (!esAnticipoOp && !fechaEgreso)) {
-  return { status: "ERROR", mensaje: "Fechas de ingreso o egreso inválidas" };
-}
+    p.fechaEgreso ||
+    p.fechaCorteReferencia ||
+    p.fechaCorte ||
+    new Date()
+  );
+  var opUpper = String(p.tipoOperacion || p.modo || p.criterio || "").toUpperCase();
+  var esAnticipoOp = opUpper.indexOf("ANTICIPO") !== -1;
+  var esFiniquito = opUpper.indexOf("LIQUID") !== -1 || opUpper.indexOf("FINIQUITO") !== -1;
+
+  if (!fechaIngreso || (!esAnticipoOp && !fechaEgreso)) {
+    return { status: "ERROR", mensaje: "Fechas de ingreso o egreso inválidas" };
+  }
 
   var antiguedad = calcularAntiguedadComercial_(fechaIngreso, fechaEgreso);
   var sueldoBaseSemanal = p.sueldoBaseSemanalUsd !== undefined
@@ -5074,7 +5194,7 @@ if (!fechaIngreso || (!esAnticipoOp && !fechaEgreso)) {
     : parseNumeroGas_(r[6]);
   var bonoAlimenticioSemanal = p.bonoAlimenticioSemanalUsd !== undefined
     ? parseNumeroGas_(p.bonoAlimenticioSemanalUsd)
-    : parseNumeroGas_(r[7]);
+    : parseNumeroGas_(r[10]);
 
   var sueldoMensualUsd = p.sueldoMensualUsd !== undefined && parseNumeroGas_(p.sueldoMensualUsd) > 0
     ? parseNumeroGas_(p.sueldoMensualUsd)
@@ -5112,13 +5232,21 @@ if (!fechaIngreso || (!esAnticipoOp && !fechaEgreso)) {
     : (sueldoBaseSemanal + ayudaFamiliarSemanal + bonoAlimenticioSemanal);
   var montoSemana = diasSemana > 0 ? (diasSemana * (montoSemanaBase / 7.0)) : 0;
 
-  var totalBrutoExacto = montoPrest + montoVac + montoUtil + montoSemana;
+  var adicionalesUsd = p.adicionalesUsd !== undefined ? Math.max(0, parseNumeroGas_(p.adicionalesUsd)) : 0;
+  var descuentosFaltasUsd = p.descuentoFaltasUsd !== undefined ? Math.max(0, parseNumeroGas_(p.descuentoFaltasUsd)) : 0;
+
+  var cedulaStr = String(r[2] || "").trim();
+  var abonosPreviosPrestUsd = obtenerRemanentePrestaciones_(cedulaStr);
+  var montoPrestPendiente = Math.max(0, montoPrest - abonosPreviosPrestUsd);
+
+  var totalBrutoExacto = montoPrestPendiente + montoVac + montoUtil + montoSemana + adicionalesUsd;
   var deudaActualUsd = parseNumeroGas_(r[9]);
   var descSolicitado = p.descuentoDeudaUsd !== undefined
     ? Math.max(0, parseNumeroGas_(p.descuentoDeudaUsd))
     : deudaActualUsd;
-  var deudaDescontadaUsd = Math.min(descSolicitado, totalBrutoExacto);
-  var totalNetoExacto = Math.max(0, totalBrutoExacto - deudaDescontadaUsd);
+  var baseParaDeuda = Math.max(0, totalBrutoExacto - descuentosFaltasUsd);
+  var deudaDescontadaUsd = Math.min(descSolicitado, baseParaDeuda);
+  var totalNetoExacto = Math.max(0, totalBrutoExacto - descuentosFaltasUsd - deudaDescontadaUsd);
 
   var fechaEgresoISO = formatearFechaISO_(fechaEgreso);
   var tasaInfo = obtenerTasaLiquidacionInfo_(p, fechaEgresoISO);
@@ -5127,13 +5255,13 @@ if (!fechaIngreso || (!esAnticipoOp && !fechaEgreso)) {
   var totalBrutoBs = tasa > 0 ? redondear2_(totalBrutoExacto * tasa) : 0;
   var totalNetoBs = tasa > 0 ? redondear2_(totalNetoExacto * tasa) : 0;
 
-  return {
+  var resultado = {
     status: "SUCCESS",
     trabajador: {
       fila: match.fila,
       idTrabajador: String(r[0] || "").trim(),
       nombre: String(r[1] || "").trim(),
-      cedula: String(r[2] || "").trim(),
+      cedula: cedulaStr,
       estado: String(r[8] || "").trim().toUpperCase(),
       fechaIngreso: formatearFechaISO_(fechaIngreso),
       fechaEgreso: fechaEgresoISO,
@@ -5143,19 +5271,24 @@ if (!fechaIngreso || (!esAnticipoOp && !fechaEgreso)) {
     parametros: {
       tasa: tasa,
       fuenteTasa: tasaInfo.fuente,
-      metodoPrestaciones: metodoPrest
+      metodoPrestaciones: metodoPrest,
+      modoFiniquito: esFiniquito
     },
     desglose: {
       salarioDiario: redondear2_(salarioDiario),
       salarioIntegral: redondear2_(salarioIntegral),
       diasPrestaciones: redondear2_(diasPrest),
-      montoPrestacionesUsd: redondear2_(montoPrest),
+      montoPrestacionesBrutoUsd: redondear2_(montoPrest),
+      abonosPreviosPrestacionesUsd: redondear2_(abonosPreviosPrestUsd),
+      montoPrestacionesUsd: redondear2_(montoPrestPendiente),
       diasVacaciones: redondear2_(diasVac),
       montoVacacionesUsd: redondear2_(montoVac),
       diasUtilidades: redondear2_(diasUtil),
       montoUtilidadesUsd: redondear2_(montoUtil),
       diasSemana: diasSemana,
-      montoSemanaUsd: redondear2_(montoSemana)
+      montoSemanaUsd: redondear2_(montoSemana),
+      adicionalesUsd: redondear2_(adicionalesUsd),
+      descuentoFaltasUsd: redondear2_(descuentosFaltasUsd)
     },
     totales: {
       totalBrutoUsd: redondear2_(totalBrutoExacto),
@@ -5167,6 +5300,32 @@ if (!fechaIngreso || (!esAnticipoOp && !fechaEgreso)) {
       totalDiasBeneficios: redondear2_(diasPrest + diasVac + diasUtil)
     }
   };
+
+  resultado.resumen80mm = _construirResumen80mm_({
+    idTx: "",
+    fecha: fechaEgresoISO,
+    fechaIngreso: resultado.trabajador.fechaIngreso,
+    fechaEgreso: fechaEgresoISO,
+    periodoCubierto: String(p.periodoCubierto || ""),
+    nombre: resultado.trabajador.nombre,
+    cedula: cedulaStr,
+    antiguedad: antiguedad,
+    tasa: tasa,
+    desglose: resultado.desglose,
+    totales: resultado.totales,
+    detSemana: montoSemana,
+    detPrestaciones: montoPrestPendiente,
+    detVacaciones: montoVac,
+    detUtilidades: montoUtil,
+    adicionales: Array.isArray(p.adicionales) ? p.adicionales : [],
+    deudaAnterior: deudaActualUsd,
+    deudaDescontadaUsd: deudaDescontadaUsd,
+    descuentoFaltas: descuentosFaltasUsd,
+    nuevoSaldoDeuda: resultado.totales.saldoDeudaPendienteUsd,
+    retenidoPrestacionesUsd: 0
+  }, esFiniquito ? "LIQUIDACION_FINAL" : "CORTE_INFORMATIVO");
+
+  return resultado;
 }
 
 function registrarLiquidacionTrabajador(payload) {
@@ -5250,9 +5409,13 @@ function registrarLiquidacionTrabajador(payload) {
     hojaNomina.getRange(calc.trabajador.fila, 10).setValue(calc.totales.saldoDeudaPendienteUsd);
     hojaNomina.getRange(calc.trabajador.fila, 12).setValue(calc.trabajador.fechaEgreso);
 
+    var retPrest = redondear2_(parseNumeroGas_(p.retenidoPrestacionesUsd));
     var detalle = {
       idTx: idTx,
       fecha: fechaSqlStr,
+      fechaIngreso: calc.trabajador.fechaIngreso,
+      fechaEgreso: calc.trabajador.fechaEgreso,
+      periodoCubierto: String(p.periodoCubierto || ""),
       tipoHoja: "LIQUIDACION_FINAL",
       idTrabajador: calc.trabajador.idTrabajador,
       nombre: calc.trabajador.nombre,
@@ -5260,17 +5423,28 @@ function registrarLiquidacionTrabajador(payload) {
       antiguedad: calc.antiguedad,
       desglose: calc.desglose,
       totales: calc.totales,
+      detSemana: calc.desglose.montoSemanaUsd,
+      detPrestaciones: calc.desglose.montoPrestacionesUsd,
+      detVacaciones: calc.desglose.montoVacacionesUsd,
+      detUtilidades: calc.desglose.montoUtilidadesUsd,
+      adicionales: Array.isArray(p.adicionales) ? p.adicionales : [],
+      deudaAnterior: calc.trabajador.deudaActualUsd,
+      descuentoFaltas: calc.desglose.descuentoFaltasUsd,
+      nuevoSaldoDeuda: calc.totales.saldoDeudaPendienteUsd,
+      retenidoPrestacionesUsd: retPrest,
       totalBrutoUsd: calc.totales.totalBrutoUsd,
       deudaDescontadaUsd: calc.totales.deudaDescontadaUsd,
       totalNetoUsd: calc.totales.totalNetoUsd,
       totalNetoBs: totalNetoBs,
+      tasa: calc.parametros.tasa,
       comisionBs: comisionBs,
       cuenta: egresoTotalBs > 0 ? (cuentaOrigen + ": " + egresoTotalBs.toFixed(2)) : "CRUCE_DEUDA",
       idempotenciaKey: idempKey
     };
+    detalle.resumen80mm = _construirResumen80mm_(detalle, "LIQUIDACION_FINAL");
 
     hojaRecibos.appendRow([
-      idTx, fechaSqlStr, calc.trabajador.nombre, "LIQUIDACION_FINAL", JSON.stringify(detalle)
+      idTx, fechaSqlStr, calc.trabajador.cedula, "LIQUIDACION_FINAL", JSON.stringify(detalle)
     ]);
 
     return {
@@ -5309,6 +5483,9 @@ function guardarCorteTrabajador(payload) {
     var detalle = {
       idTx: folio,
       fecha: fechaSqlStr,
+      fechaIngreso: calc.trabajador.fechaIngreso,
+      fechaEgreso: calc.trabajador.fechaEgreso,
+      periodoCubierto: String(p.periodoCubierto || ""),
       tipoHoja: "CORTE_INFORMATIVO",
       idTrabajador: calc.trabajador.idTrabajador,
       nombre: calc.trabajador.nombre,
@@ -5316,13 +5493,24 @@ function guardarCorteTrabajador(payload) {
       antiguedad: calc.antiguedad,
       desglose: calc.desglose,
       totales: calc.totales,
+      detSemana: calc.desglose.montoSemanaUsd,
+      detPrestaciones: calc.desglose.montoPrestacionesUsd,
+      detVacaciones: calc.desglose.montoVacacionesUsd,
+      detUtilidades: calc.desglose.montoUtilidadesUsd,
+      adicionales: Array.isArray(p.adicionales) ? p.adicionales : [],
+      deudaAnterior: calc.trabajador.deudaActualUsd,
+      descuentoFaltas: calc.desglose.descuentoFaltasUsd,
+      nuevoSaldoDeuda: calc.totales.saldoDeudaPendienteUsd,
+      retenidoPrestacionesUsd: redondear2_(parseNumeroGas_(p.retenidoPrestacionesUsd)),
       totalBrutoUsd: calc.totales.totalBrutoUsd,
       deudaDescontadaUsd: calc.totales.deudaDescontadaUsd,
       totalNetoUsd: calc.totales.totalNetoUsd,
-      totalNetoBs: calc.totales.totalNetoBs
+      totalNetoBs: calc.totales.totalNetoBs,
+      tasa: calc.parametros.tasa
     };
+    detalle.resumen80mm = _construirResumen80mm_(detalle, "CORTE_INFORMATIVO");
 
-    hojaRecibos.appendRow([folio, fechaSqlStr, calc.trabajador.nombre, "CORTE_INFORMATIVO", JSON.stringify(detalle)]);
+    hojaRecibos.appendRow([folio, fechaSqlStr, calc.trabajador.cedula, "CORTE_INFORMATIVO", JSON.stringify(detalle)]);
     return { status: "SUCCESS", folio: folio, calculo: calc };
   } finally {
     if (tomoLockAqui && lock.hasLock()) lock.releaseLock();
@@ -5341,6 +5529,7 @@ function obtenerHistorialRecibos(payload) {
   var fechaDesde = _normalizarFecha((p.fechaDesde || "").toString().trim(), tz);
   var fechaHasta = _normalizarFecha((p.fechaHasta || "").toString().trim(), tz);
   var filtroTipo = String(p.tipo || "TODOS").trim().toUpperCase();
+  var cedFiltro = String(p.cedula || "").replace(/[^0-9]/g, "");
   var limite = Math.min(200, Math.max(1, parseInt(p.limite || 50, 10) || 50));
 
   var rows = hojaRecibos.getRange(2, 1, hojaRecibos.getLastRow() - 1, 5).getValues();
@@ -5350,11 +5539,16 @@ function obtenerHistorialRecibos(payload) {
     var r = rows[i];
     var idTx = String(r[0] || "").trim();
     var fechaNorm = _normalizarFecha(r[1], tz);
-    var nombre = String(r[2] || "").trim();
+    var colC = String(r[2] || "").trim();
     var tipoHoja = String(r[3] || "").trim().toUpperCase();
     var det = {};
     try { det = JSON.parse(String(r[4] || "{}")); } catch (e) { det = {}; }
 
+    var esSoloDigitos = /^\d+$/.test(colC.replace(/[^0-9]/g, "")) && !/[A-Za-z]{3,}/.test(colC);
+    var cedula = String(det.cedula || (esSoloDigitos ? colC : "")).trim();
+    var nombre = String(det.nombre || (!esSoloDigitos ? colC : "")).trim();
+
+    if (cedFiltro && cedula.replace(/[^0-9]/g, "") !== cedFiltro) continue;
     if (fechaDesde && fechaNorm && fechaNorm < fechaDesde) continue;
     if (fechaHasta && fechaNorm && fechaNorm > fechaHasta) continue;
 
@@ -5362,7 +5556,10 @@ function obtenerHistorialRecibos(payload) {
     if (filtroTipo === "CORTES" && tipoHoja.indexOf("CORTE") === -1) continue;
     if (filtroTipo === "CORTES_Y_LIQ" && tipoHoja.indexOf("CORTE") === -1 && tipoHoja.indexOf("LIQUIDACION") === -1) continue;
 
-        out.push({
+    var detConMeta = Object.assign({ idTx: idTx, fecha: fechaNorm || String(r[1] || ""), cedula: cedula, nombre: nombre }, det);
+    var resumen80mm = det.resumen80mm || _construirResumen80mm_(detConMeta, tipoHoja);
+
+    out.push({
       idTx: idTx,
       fecha: fechaNorm || String(r[1] || ""),
       cedula: cedula,
@@ -5376,7 +5573,8 @@ function obtenerHistorialRecibos(payload) {
       tasa: parseNumeroGas_(det.tasa),
       cuenta: String(det.cuenta || ""),
       detalle: det,
-      textoRecibo: _formatearTextoRecibo_(det, tipoHoja)
+      resumen80mm: resumen80mm,
+      textoRecibo: _formatearTextoRecibo_(detConMeta, tipoHoja)
     });
   }
 
@@ -5388,6 +5586,7 @@ function testLiquidacionLotttV2() {
     cedula: "28176835",
     fechaIngreso: "2026-08-31",
     fechaEgreso: "2026-12-31",
+    tipoOperacion: "LIQUIDACION_FINAL",
     sueldoMensualUsd: 40,
     montoSemanaUsd: 40,
     diasSemana: 7,
@@ -5395,6 +5594,7 @@ function testLiquidacionLotttV2() {
     fuenteTasa: "BCV"
   });
 }
+
 function obtenerRemanentePrestaciones_(cedula) {
   var ss = obtenerSpreadsheet();
   var sheet = ss.getSheetByName("RECIBOS_DETALLE");
@@ -5405,15 +5605,51 @@ function obtenerRemanentePrestaciones_(cedula) {
   var cedClean = (cedula || "").toString().replace(/[^0-9]/g, "");
   var total = 0;
   for (var i = 0; i < data.length; i++) {
-    var cedFila = (data[i][2] || "").toString().replace(/[^0-9]/g, "");
-    if (cedFila !== cedClean) continue;
+    var tipo = (data[i][3] || "").toString().toUpperCase();
+    if (tipo.indexOf("LIQUIDACION") !== -1) continue;
     try {
       var j = JSON.parse(data[i][4] || "{}");
-      var tipo = (data[i][3] || "").toString().toUpperCase();
-      if (tipo.indexOf("LIQUIDACION") !== -1) continue;
-      total += limpiarNumero(j.retenidoPrestacionesUsd || 0);
-      total -= limpiarNumero(j.remanentePrestacionesUsd || 0);
+      var cedFila = (data[i][2] || "").toString().replace(/[^0-9]/g, "");
+      var cedJson = (j.cedula || "").toString().replace(/[^0-9]/g, "");
+      if (cedFila !== cedClean && cedJson !== cedClean) continue;
+      total += _num15_(j.retenidoPrestacionesUsd || 0);
+      total -= _num15_(j.remanentePagadoUsd || 0);
     } catch (e) {}
   }
-  return _r2(Math.max(0, total));
+  return _r2_15_(Math.max(0, total));
+}
+
+function actualizarEstadoTrabajador(p) {
+  p = p || {};
+  var estado = String(p.estado || p.nuevoEstado || "").trim().toUpperCase();
+  if (estado === "BAJA" || estado === "INACTIVO" || estado === "RETIRADO") {
+    return darDeBajaTrabajador(p);
+  }
+  var ss = obtenerSpreadsheet();
+  var sh = ss.getSheetByName("NOMINA_PERSONAL");
+  if (!sh) return { status: "ERROR", mensaje: "No existe la hoja NOMINA_PERSONAL" };
+
+  var cedClean = String(p.cedula || "").replace(/[^0-9]/g, "");
+  var nombreBuscado = String(p.nombre || "").trim().toUpperCase();
+  var lastRow = sh.getLastRow();
+  if (lastRow < 2) return { status: "ERROR", mensaje: "NOMINA_PERSONAL sin registros" };
+
+  var rows = sh.getRange(2, 1, lastRow - 1, sh.getLastColumn()).getValues();
+  for (var i = 0; i < rows.length; i++) {
+    var cedFila = String(rows[i][2] || rows[i][0] || "").replace(/[^0-9]/g, "");
+    var nomFila = String(rows[i][1] || "").trim().toUpperCase();
+    if ((cedClean && cedFila === cedClean) || (!cedClean && nombreBuscado && nomFila === nombreBuscado)) {
+      var filaReal = i + 2;
+      var estadoFinal = estado || "ACTIVO";
+      sh.getRange(filaReal, 9).setValue(estadoFinal);
+      return {
+        status: "OK",
+        mensaje: "Estado actualizado",
+        cedula: rows[i][2] || rows[i][0],
+        nombre: rows[i][1],
+        estado: estadoFinal
+      };
+    }
+  }
+  return { status: "ERROR", mensaje: "Trabajador no encontrado en NOMINA_PERSONAL" };
 }
