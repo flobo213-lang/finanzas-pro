@@ -2097,16 +2097,22 @@ class _ModalTrabajadorState extends State<ModalTrabajador> {
                                   crossAxisAlignment: WrapCrossAlignment.center,
                                   children: [
                                     FilterChip(
-                                      selected: _soloPrestacionesRestantes,
-                                      label: const Text(
-                                        "Solo Semana + Restante Prest.",
-                                        style: TextStyle(
+                                      selected: _soloPrestacionesRestantes &&
+                                          _remanentePrestacionesUsd > 0.009,
+                                      label: Text(
+                                        _remanentePrestacionesUsd > 0.009
+                                            ? "Solo Semana + Restante Prest."
+                                            : "Sin remanente Prest.",
+                                        style: const TextStyle(
                                             fontSize: 12, color: _txtPrimario),
                                       ),
-                                      onSelected: (v) => setState(() {
-                                        _soloPrestacionesRestantes = v;
-                                        _calcularValores();
-                                      }),
+                                      onSelected: _remanentePrestacionesUsd >
+                                              0.009
+                                          ? (v) => setState(() {
+                                                _soloPrestacionesRestantes = v;
+                                                _calcularValores();
+                                              })
+                                          : null,
                                     ),
                                     OutlinedButton.icon(
                                       style: OutlinedButton.styleFrom(
